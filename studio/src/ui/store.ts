@@ -1,0 +1,241 @@
+// App state: one immutable album in a shallowRef, undo/redo, transient UI state, and the folder session.
+import { computed, reactive, ref, shallowRef } from 'vue'
+import { createAlbum, serialize, type Album, type CellRef } from '../core/model'
+import { idbGet, idbSet } from '../io/idb'
+import { openAlbum } from '../io/open'
+import { scanFolder, type PhotoInfo } from '../io/photos'
+import { Saver } from '../io/save'
+
+export const doc = shallowRef<Album | null>(null)
+/** Uncommitted gesture state (drag-resize, crop pan). Shown instead of doc while set. */
+export const preview = shallowRef<Album | null>(null)
+export const view = computed(() => preview.value ?? doc.value)
+
+const undoStack: Album[] = []
+const redoStack: Album[] = []
+export const historyTick = ref(0)
+let lastGroup = ''
+let groupTimer: ReturnType<typeof setTimeout> | null = null
+
+export const ui = reactive({
+  phase: 'start' as 'start' | 'loading' | 'recover' | 'editor',
+  folderName: '',
+  rememberedName: '',
+  loadingText: '',
+  error: '',
+  notice: '',
+  readonly: '',
+  recover: null as null | { reason: string; candidates: { label: string; album: Album }[] },
+  spread: 0, // 0 = cover, j ≥ 1 = interior spread j − 1
+  crop: null as CellRef | null,
+  showBleed: false,
+  save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null },
+})
+
+export const photos = shallowRef(new Map<string, PhotoInfo>())
+export const photoList = shallowRef<PhotoInfo[]>([])
+export const unsupported = shallowRef<string[]>([])
+
+let dir: FileSystemDirectoryHandle | null = null
+let saver: Saver | null = null
+
+export const canUndo = computed(() => (historyTick.value, undoStack.length > 0))
+export const canRedo = computed(() => (historyTick.value, redoStack.length > 0))
+
+/** Commit a new document state. `group` merges rapid same-kind edits (wheel zoom) into one undo step. */
+export function commit(next: Album, group = '') {
+  const cur = doc.value
+  if (!cur || ui.readonly) return
+  preview.value = null
+  if (next === cur) return
+  if (!(group && group === lastGroup)) {
+    undoStack.push(cur)
+    if (undoStack.length > 100) undoStack.shift()
+  }
+  redoStack.length = 0
+  lastGroup = group
+  if (groupTimer) clearTimeout(groupTimer)
+  if (group) groupTimer = setTimeout(() => (lastGroup = ''), 600)
+  apply(next)
+}
+
+function apply(next: Album) {
+  const cur = doc.value!
+  const album = { ...next, revision: cur.revision + 1, savedAt: new Date().toISOString() }
+  doc.value = album
+  historyTick.value++
+  saver?.schedule(album)
+}
+
+export function undo() {
+  const prev = undoStack.pop()
+  if (!prev || !doc.value) return
+  redoStack.push(doc.value)
+  lastGroup = ''
+  apply(prev)
+}
+
+export function redo() {
+  const next = redoStack.pop()
+  if (!next || !doc.value) return
+  undoStack.push(doc.value)
+  lastGroup = ''
+  apply(next)
+}
+
+// ---------- spreads ----------
+
+export interface Spread { kind: 'cover' | 'pages'; left: number | null; right: number | null }
+
+export const spreads = computed<Spread[]>(() => {
+  const n = view.value?.pages.length ?? 0
+  const out: Spread[] = [{ kind: 'cover', left: null, right: null }]
+  for (let j = 0; 2 * j - 1 < n; j++) out.push({ kind: 'pages', left: j > 0 ? 2 * j - 1 : null, right: 2 * j < n ? 2 * j : null })
+  return out
+})
+
+export const spreadOfPage = (index: number) => 1 + Math.floor((index + 1) / 2)
+
+export function go(spread: number) {
+  ui.spread = Math.max(0, Math.min(spreads.value.length - 1, spread))
+  ui.crop = null
+}
+
+export function spreadOfRef(ref: CellRef): number {
+  if (ref.kind === 'cover') return 0
+  const i = doc.value?.pages.findIndex((p) => p.id === ref.pageId) ?? -1
+  return i < 0 ? ui.spread : spreadOfPage(i)
+}
+
+// ---------- folder session ----------
+
+const fsSupported = typeof window !== 'undefined' && 'showDirectoryPicker' in window
+export const browserSupported = fsSupported
+
+type PermHandle = FileSystemDirectoryHandle & {
+  queryPermission?: (d: { mode: string }) => Promise<PermissionState>
+  requestPermission?: (d: { mode: string }) => Promise<PermissionState>
+}
+
+export async function restoreRemembered() {
+  const h = (await idbGet<PermHandle>('kv', 'folder').catch(() => undefined)) ?? null
+  if (!h) return
+  ui.rememberedName = h.name
+  if ((await h.queryPermission?.({ mode: 'readwrite' })) === 'granted' || !h.queryPermission) await openDir(h)
+}
+
+export async function reopenRemembered() {
+  const h = await idbGet<PermHandle>('kv', 'folder')
+  if (!h) return
+  const p = (await h.requestPermission?.({ mode: 'readwrite' })) ?? 'granted'
+  if (p === 'granted') await openDir(h)
+  else ui.error = 'Access to the folder was not granted.'
+}
+
+export async function pickFolder() {
+  try {
+    const h = await (window as unknown as { showDirectoryPicker: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'photobook' })
+    await idbSet('kv', 'folder', h).catch(() => {})
+    await openDir(h)
+  } catch (e) {
+    if ((e as DOMException).name !== 'AbortError') ui.error = `Could not open the folder: ${(e as Error).message}`
+  }
+}
+
+/** Hold an exclusive Web Lock per album for the tab's lifetime. False if another tab holds it. */
+function takeLock(albumId: string): Promise<boolean> {
+  if (!navigator.locks) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    void navigator.locks.request(`photobook:${albumId}`, { ifAvailable: true }, async (lock) => {
+      resolve(!!lock)
+      if (lock) await new Promise(() => {})
+    })
+  })
+}
+
+async function openDir(h: FileSystemDirectoryHandle) {
+  ui.phase = 'loading'
+  ui.error = ''
+  ui.notice = ''
+  ui.readonly = ''
+  dir = h
+  ui.folderName = h.name
+  try {
+    ui.loadingText = 'Reading photos…'
+    const scan = await scanFolder(h, (n) => (ui.loadingText = `Reading photos… ${n}`))
+    photoList.value = scan.photos
+    photos.value = new Map(scan.photos.map((p) => [p.name, p]))
+    unsupported.value = scan.unsupported
+    ui.loadingText = 'Opening album…'
+    const res = await openAlbum(h)
+    if (res.kind === 'recover') {
+      ui.recover = { reason: res.reason, candidates: res.candidates }
+      ui.phase = 'recover'
+      return
+    }
+    if (res.kind === 'readonly') {
+      startEditor(res.album, null, false, res.reason)
+      return
+    }
+    await startEditor(res.album, res.mtime, res.existed, '', res.notice)
+  } catch (e) {
+    ui.phase = 'start'
+    ui.error = `Could not open the folder: ${(e as Error).message}`
+  }
+}
+
+export async function chooseRecovery(album: Album | null) {
+  if (!dir) return
+  ui.recover = null
+  // the broken file was already copied aside; writing the chosen version is now safe
+  await startEditor(album ?? createAlbum(), null, false, '', album ? 'Recovered album. Check the last edits.' : 'Started a new album.', true)
+}
+
+async function startEditor(album: Album, mtime: number | null, existed: boolean, readonly: string, notice = '', forceWrite = false) {
+  const locked = readonly ? false : await takeLock(album.albumId)
+  ui.readonly = readonly || (locked ? '' : 'This album is open in another tab or window. This one is read-only; close the other to edit here.')
+  undoStack.length = redoStack.length = 0
+  doc.value = album
+  preview.value = null
+  ui.notice = notice
+  ui.spread = 1
+  ui.crop = null
+  ui.phase = 'editor'
+  if (ui.readonly) {
+    ui.save.state = 'readonly'
+    saver = null
+    return
+  }
+  saver = new Saver(dir!, syncSave, mtime)
+  syncSave()
+  if (existed) void saver.backup(album).catch(() => {})
+  if (!existed || forceWrite || notice) saver.schedule(album)
+}
+
+function syncSave() {
+  if (!saver) return
+  ui.save.state = saver.state
+  ui.save.error = saver.error
+  ui.save.at = saver.savedAt
+}
+
+export const flushSave = () => saver?.flush() ?? Promise.resolve()
+export const retrySave = () => saver?.retry()
+export const hasUnsaved = () => !!saver && (saver.dirty || saver.state === 'error')
+export const currentDir = () => dir
+
+export async function reconnectFolder() {
+  if (!dir) return
+  const h = dir as PermHandle
+  const p = (await h.requestPermission?.({ mode: 'readwrite' })) ?? 'granted'
+  if (p === 'granted') await saver?.retry()
+}
+
+export function downloadJson() {
+  if (!doc.value) return
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([serialize(doc.value)], { type: 'application/json' }))
+  a.download = `photobook-r${doc.value.revision}.json`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}

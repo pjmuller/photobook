@@ -1,0 +1,4 @@
+[env]
+# Cloudflare Pages deploy credentials (personal sites live on the ProBackup BV account)
+_.file = { path = "{{env.HOME}}/.config/mise-env/pjmuller/photobook.env", redact = true }
+WRANGLER_HIDE_BANNER = "true"
