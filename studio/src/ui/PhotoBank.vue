@@ -49,6 +49,7 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
   <div class="bank" :class="{ target: drag?.from && drag.over === 'bank' }" data-drop="bank">
     <div class="bank-head">
       <strong>Photos</strong>
+      <span class="how">Drag a photo onto a page · double-click a photo on the page to crop</span>
       <span class="muted">{{ photoList.length }} · {{ used.size }} used</span>
       <label class="muted"><input type="checkbox" v-model="hideUsed" /> Hide used</label>
       <span v-if="unsupported.length" class="warn" :title="unsupported.join('\n')">{{ unsupported.length }} file(s) can't be used (not JPEG)</span>
@@ -72,7 +73,8 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 <style scoped>
 .bank { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 0 10px; }
 .bank.target { background: var(--danger-bg); }
-.bank-head { display: flex; gap: 14px; align-items: center; font-size: 12px; padding: 0 16px 6px; }
+.bank-head { display: flex; gap: 14px; align-items: center; font-size: 13px; padding: 0 16px 6px; }
+.how { color: var(--text); background: var(--accent-bg); padding: 2px 10px; border-radius: 10px; }
 .bank-head label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
 .right { margin-left: auto; }
 .muted { color: var(--muted); }
@@ -82,7 +84,7 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 .thumb { position: absolute; top: 0; width: 124px; height: 96px; border-radius: 6px; background: var(--cell-empty); display: grid; place-items: center; cursor: grab; touch-action: none; overflow: hidden; }
 .thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .thumb:hover { outline: 2px solid var(--accent-soft); }
-.thumb.used img { opacity: 0.4; }
+.thumb.used img { opacity: 0.72; }
 .thumb.used { cursor: pointer; }
 .count { position: absolute; top: 4px; right: 4px; background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; min-width: 18px; height: 18px; display: grid; place-items: center; padding: 0 4px; }
 </style>

@@ -130,13 +130,14 @@ function reset() {
       <div v-else-if="photo" class="placeholder">…</div>
       <div v-else class="placeholder hint">Drop a photo</div>
     </div>
-    <span v-if="photo && ppi < MIN_PPI" class="badge" :title="`Prints at ${Math.round(ppi)} ppi; 200 or more is sharp`">{{ Math.round(ppi) }} ppi</span>
+    <span v-if="photo && ppi < MIN_PPI" class="badge" :title="`Prints at ${Math.round(ppi)} ppi; 200 or more is sharp. Zoom out or make the cell smaller.`">May print blurry</span>
     <div v-if="cropping" class="crop-bar" @pointerdown.stop @dblclick.stop>
       <input
         type="range" min="1" :max="MAX_ZOOM" step="0.01" :value="photo?.zoom ?? 1"
         aria-label="Zoom" @input="setZoom(Number(($event.target as HTMLInputElement).value))"
       />
       <span>{{ (photo?.zoom ?? 1).toFixed(1) }}×</span>
+      <span class="tip">Drag the photo to move it</span>
       <button @click="reset">Reset</button>
       <button class="primary" @click="ui.crop = null">Done</button>
     </div>
@@ -148,7 +149,7 @@ function reset() {
 .clip { position: absolute; inset: 0; overflow: hidden; background: var(--cell-empty); }
 .clip img, .ghost { position: absolute; max-width: none; pointer-events: none; }
 .ghost { opacity: 0.35; z-index: 5; }
-.cell.cropping { z-index: 10; outline: 2px solid var(--accent); cursor: move; }
+.cell.cropping { z-index: 10; outline: 3px solid var(--accent); cursor: move; }
 .cell.cropping .clip { z-index: 6; }
 .cell:not(.cropping):not(.empty) { cursor: grab; }
 .cell.over .clip { outline: 3px solid var(--accent); outline-offset: -3px; }
@@ -157,8 +158,9 @@ function reset() {
 .missing .placeholder { color: var(--danger); background: var(--danger-bg); }
 .hint { opacity: 0; transition: opacity 0.15s; }
 .cell.empty:hover .hint, .cell.over .hint { opacity: 1; }
-.badge { position: absolute; right: 6px; bottom: 6px; z-index: 7; background: var(--warn); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 10px; pointer-events: none; }
-.crop-bar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; align-items: center;
+.badge { position: absolute; right: 6px; bottom: 6px; z-index: 7; background: #9a5b00; color: #fff; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 10px; pointer-events: none; }
+.crop-bar { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; align-items: center;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; box-shadow: var(--shadow); white-space: nowrap; font-size: 12px; cursor: default; }
 .crop-bar input { width: 120px; }
+.tip { color: var(--muted); }
 </style>

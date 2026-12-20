@@ -90,11 +90,11 @@ function icon(l: Layout): string {
 <style scoped>
 .page-wrap { display: flex; flex-direction: column; gap: 6px; }
 .page-wrap.left { align-items: flex-end; }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 28px; }
-.num { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.layouts { display: flex; gap: 2px; opacity: 0.55; transition: opacity 0.15s; }
+.page-head { display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 2px; }
+.num { font-size: 13px; font-weight: 600; color: var(--text); min-width: 52px; font-variant-numeric: tabular-nums; }
+.layouts { display: flex; gap: 2px; opacity: 0.8; transition: opacity 0.15s; }
 .page-wrap:hover .layouts { opacity: 1; }
-.lay { padding: 3px 4px; border-radius: 6px; border: 1px solid transparent; background: none; color: var(--muted); line-height: 0; }
+.lay { padding: 6px 6px; border-radius: 6px; border: 1px solid transparent; background: none; color: var(--muted); line-height: 0; }
 .lay:hover { background: var(--hover); }
 .lay.on { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-bg); }
 .lay :deep(svg) { fill: currentColor; }
@@ -105,8 +105,8 @@ function icon(l: Layout): string {
 .gutter.v { cursor: col-resize; }
 .gutter.h { cursor: row-resize; }
 .gutter:hover { background: var(--accent); opacity: 0.6; }
-.cut { position: absolute; border: 1px dashed rgba(220, 40, 40, 0.9); pointer-events: none; z-index: 30;
-  box-shadow: 0 0 0 999px rgba(255, 255, 255, 0.45); }
+.cut { position: absolute; border: 2px dashed #111; outline: 2px dashed #fff; outline-offset: -4px; pointer-events: none; z-index: 30;
+  box-shadow: 0 0 0 999px rgba(255, 255, 255, 0.6); }
 .fold { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 31; }
 .fold.right { left: 0; background: linear-gradient(to right, rgba(0,0,0,0.18), transparent); }
 .fold.left { right: 0; background: linear-gradient(to left, rgba(0,0,0,0.18), transparent); }

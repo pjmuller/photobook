@@ -27,7 +27,7 @@ const pageCount = computed(() => pages.value.length)
 const scale = computed(() => {
   const { w, h } = stageSize.value
   const avail = { w: w - 48, h: h - 70 }
-  if (spread.value.kind === 'cover') return Math.min(avail.w / coverWidth(pageCount.value), avail.h / COVER_H)
+  if (spread.value.kind === 'cover') return Math.min(avail.w / coverWidth(pageCount.value), (avail.h - 40) / COVER_H)
   const pw = ui.showBleed ? SHEET_W : TRIM_W
   const ph = ui.showBleed ? SHEET_H : TRIM_H
   return Math.min(avail.w / (2 * pw + (ui.showBleed ? 8 : 0)), avail.h / ph)
@@ -84,7 +84,7 @@ const savedText = computed(() => {
   if (s.state === 'readonly') return 'Read-only'
   if (s.state === 'error') return 'Not saved to folder'
   if (s.state === 'saving') return 'Saving…'
-  return s.at ? `Saved ${s.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved'
+  return s.at ? `✓ Saved ${s.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '✓ Saved'
 })
 
 const ghostUrl = computed(() => {
@@ -207,11 +207,11 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
           <button v-if="pageCount % 2" class="small" title="The book needs an even number of pages: add one empty page at the end" data-add-one @click="addOne">+ 1 page (make even)</button>
           <button class="small" :disabled="!canMove(-1)" title="Move these two pages earlier" @click="moveSpread(-1)">← Move</button>
           <button class="small" :disabled="!canMove(1)" title="Move these two pages later" @click="moveSpread(1)">Move →</button>
-          <button class="small danger" :disabled="spread.left === null || spread.right === null" title="Delete these two pages" @click="confirmDelete = true">Delete</button>
+          <button class="small danger sep" :disabled="spread.left === null || spread.right === null" title="Delete these two pages" @click="confirmDelete = true">Delete pages</button>
         </template>
       </div>
       <div class="group end">
-        <label class="toggle" title="Show the 3 mm that is cut off"><input type="checkbox" v-model="ui.showBleed" data-bleed-toggle /> Cut edge</label>
+        <label v-if="spread.kind !== 'cover'" class="toggle" title="Show the 3 mm that is cut off"><input type="checkbox" v-model="ui.showBleed" data-bleed-toggle /> Cut edge</label>
         <button class="primary" data-export @click="showExport = true">Export PDFs</button>
       </div>
     </header>
@@ -225,7 +225,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 
     <section ref="stage" class="stage">
      <div class="stage-inner">
-      <div v-if="spread.kind !== 'cover'" class="spread-label muted">{{ spreadLabel }}</div>
+      <div v-if="spread.kind !== 'cover' && ui.showBleed" class="spread-label">The shaded 3 mm edge is cut off when the book is trimmed.</div>
       <CoverView v-if="spread.kind === 'cover'" :scale="scale" />
       <div v-else class="spread" :class="{ bleed: ui.showBleed }">
         <PageView v-if="spread.left !== null" :key="pages[spread.left].id" :page="pages[spread.left]" :index="spread.left" side="left" :scale="scale" :near="true" />
@@ -270,7 +270,8 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 .group.end { margin-left: auto; }
 .folder { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav select { min-width: 120px; }
-.pill { font-size: 12px; padding: 3px 10px; border-radius: 12px; background: var(--ok-bg); color: var(--ok); white-space: nowrap; }
+.sep { margin-left: 14px; }
+.pill { font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--ok); white-space: nowrap; }
 .pill.saving { background: var(--hover); color: var(--muted); }
 .pill.error { background: var(--danger); color: #fff; font-weight: 600; }
 .pill.readonly { background: var(--warn); color: #fff; }
@@ -281,8 +282,10 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 .banner.info { background: var(--accent-bg); color: var(--text); }
 .stage { position: relative; overflow: hidden; min-height: 0; flex: 1; }
 .stage-inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 24px; }
-.spread-label { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 12px; pointer-events: none; }
+.spread-label { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 13px; pointer-events: none; }
 .spread { display: flex; gap: 0; align-items: flex-end; }
+.spread :deep(.page-wrap.left .page) { box-shadow: var(--page-shadow), inset -10px 0 12px -10px rgba(0, 0, 0, 0.22); }
+.spread :deep(.page-wrap.right .page) { box-shadow: var(--page-shadow), inset 10px 0 12px -10px rgba(0, 0, 0, 0.22); }
 .spread.bleed { gap: 8px; }
 .inside-cover { background: repeating-linear-gradient(45deg, var(--hover), var(--hover) 8px, transparent 8px, transparent 16px); display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .prefetch { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }

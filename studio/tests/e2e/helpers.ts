@@ -84,7 +84,7 @@ export async function openFresh(page: Page, extra: Record<string, string> = {}, 
 }
 
 export async function waitSaved(page: Page) {
-  await expect(page.locator('[data-save-pill]')).toHaveText(/^Saved/, { timeout: 15_000 })
+  await expect(page.locator("[data-save-pill]")).toHaveText(/Saved/, { timeout: 15_000 })
 }
 
 /** Real pointer drag with intermediate moves. */
