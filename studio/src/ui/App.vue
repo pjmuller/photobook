@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { addPages, deletePages, setSpineText, swapPagePairs } from '../core/commands'
+import { addPage, addPages, deletePages, setSpineText, swapPagePairs } from '../core/commands'
 import { SHEET_H, SHEET_W, TRIM_H, TRIM_W, COVER_H, coverWidth } from '../core/spec'
 import {
   browserSupported, canRedo, canUndo, chooseRecovery, commit, doc, downloadJson, flushSave, go, hasUnsaved, pickFolder,
@@ -53,6 +53,10 @@ function addSpread() {
   const after = s.kind === 'cover' ? -1 : (s.right ?? s.left ?? -1)
   commit(addPages(doc.value!, after))
   go(spreadOfPage(after + 1))
+}
+function addOne() {
+  commit(addPage(doc.value!, pageCount.value - 1))
+  go(spreadOfPage(pageCount.value - 1))
 }
 function removeSpread() {
   const s = spread.value
@@ -196,10 +200,11 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
       <div class="group" v-if="!ui.readonly">
         <template v-if="spread.kind === 'cover'">
           <label class="spine">Spine text <input :value="view!.cover.spineText" maxlength="40" placeholder="e.g. 2026" data-spine
-            @change="commit(setSpineText(doc!, ($event.target as HTMLInputElement).value))" /></label>
+            @input="commit(setSpineText(doc!, ($event.target as HTMLInputElement).value), 'spine')" /></label>
         </template>
         <template v-else>
           <button class="small" title="Add two pages after this spread" @click="addSpread">+ 2 pages</button>
+          <button v-if="pageCount % 2" class="small" title="The book needs an even number of pages: add one empty page at the end" data-add-one @click="addOne">+ 1 page (make even)</button>
           <button class="small" :disabled="!canMove(-1)" title="Move these two pages earlier" @click="moveSpread(-1)">← Move</button>
           <button class="small" :disabled="!canMove(1)" title="Move these two pages later" @click="moveSpread(1)">Move →</button>
           <button class="small danger" :disabled="spread.left === null || spread.right === null" title="Delete these two pages" @click="confirmDelete = true">Delete</button>
@@ -213,7 +218,8 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 
     <div v-if="ui.readonly" class="banner err">{{ ui.readonly }}</div>
     <div v-else-if="ui.save.state === 'error'" class="banner err">
-      Not saved to the folder ({{ ui.save.error }}). Your work is kept in this browser; keep going, then Retry or Reconnect folder.
+      <template v-if="ui.save.localFailed">Not saved anywhere ({{ ui.save.error }}). Download JSON now to keep your work, then Retry or Reconnect folder.</template>
+      <template v-else>Not saved to the folder ({{ ui.save.error }}). Your work is kept in this browser; keep going, then Retry or Reconnect folder.</template>
     </div>
     <div v-if="ui.notice" class="banner info">{{ ui.notice }} <button class="small" @click="ui.notice = ''">OK</button></div>
 

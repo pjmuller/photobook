@@ -1,6 +1,6 @@
 // The save path. Every committed state goes to IndexedDB first, then to the folder with read-back verification.
 import { FILE_NAME, serialize, type Album } from '../core/model'
-import { idbSet } from './idb'
+import { idbGet, idbSet } from './idb'
 
 export type SaveState = 'saved' | 'saving' | 'error' | 'readonly'
 
@@ -9,9 +9,23 @@ const KEEP_BACKUPS = 20
 const BACKUP_EVERY_MS = 30 * 60 * 1000
 const DEBOUNCE_MS = 800
 
-export const localKey = (dir: FileSystemDirectoryHandle) => `folder:${dir.name}`
+export interface LocalCopy { handle: FileSystemDirectoryHandle; albumId: string; revision: number; json: string }
 
-export interface LocalCopy { albumId: string; revision: number; json: string }
+/** Browser copies are keyed by folder name but matched by handle identity, so two folders named "Photos" never mix. */
+const localKey = (dir: FileSystemDirectoryHandle) => `folders:${dir.name}`
+
+export async function readLocalCopy(dir: FileSystemDirectoryHandle): Promise<LocalCopy | undefined> {
+  const list = (await idbGet<LocalCopy[]>('local', localKey(dir))) ?? []
+  for (const c of list) if (await c.handle.isSameEntry(dir).catch(() => false)) return c
+  return undefined
+}
+
+async function writeLocalCopy(dir: FileSystemDirectoryHandle, copy: Omit<LocalCopy, 'handle'>) {
+  const list = (await idbGet<LocalCopy[]>('local', localKey(dir))) ?? []
+  const keep: LocalCopy[] = []
+  for (const c of list) if (!(await c.handle.isSameEntry(dir).catch(() => false))) keep.push(c)
+  await idbSet('local', localKey(dir), [...keep, { handle: dir, ...copy }])
+}
 
 export const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 
@@ -33,9 +47,9 @@ export async function writeText(dir: FileSystemDirectoryHandle, name: string, te
   return fh
 }
 
-export async function writeBackup(dir: FileSystemDirectoryHandle, text: string, label = 'photobook') {
+export async function writeBackup(dir: FileSystemDirectoryHandle, text: string, suffix = '') {
   const bdir = await dir.getDirectoryHandle(BACKUP_DIR, { create: true })
-  await writeText(bdir, `${label}-${stamp()}.json`, text)
+  await writeText(bdir, `photobook-${stamp()}${suffix}.json`, text) // name sorts by age
   const names: string[] = []
   for await (const [name, h] of bdir.entries()) if (h.kind === 'file' && name.startsWith('photobook-') && name.endsWith('.json')) names.push(name)
   names.sort()
@@ -45,9 +59,10 @@ export async function writeBackup(dir: FileSystemDirectoryHandle, text: string, 
 export class Saver {
   state: SaveState = 'saved'
   error = ''
+  /** true when the last browser-side copy failed too: then nothing outside this tab has the latest edits */
+  localFailed = false
   savedAt: Date | null = null
   private pending: Album | null = null
-  private saved: Album | null = null
   private running: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private idbChain: Promise<void> = Promise.resolve()
@@ -72,8 +87,12 @@ export class Saver {
   schedule(album: Album) {
     if (this.state === 'readonly') return
     const json = serialize(album)
-    const copy: LocalCopy = { albumId: album.albumId, revision: album.revision, json }
-    this.idbChain = this.idbChain.then(() => idbSet('local', localKey(this.dir), copy)).catch((e) => console.error('IndexedDB copy failed', e))
+    const copy = { albumId: album.albumId, revision: album.revision, json }
+    const dir = this.dir
+    this.idbChain = this.idbChain
+      .then(() => writeLocalCopy(dir, copy))
+      .then(() => { if (this.localFailed) { this.localFailed = false; this.onChange() } })
+      .catch((e) => { console.error('IndexedDB copy failed', e); this.localFailed = true; this.onChange() })
     this.pending = album
     this.changedSinceBackup = true
     if (this.state !== 'error') this.set('saving')
@@ -91,13 +110,9 @@ export class Saver {
   }
 
   retry() {
-    if (!this.pending && this.saved) this.pending = this.saved
+    if (!this.pending) return this.flush()
     this.set('saving')
     return this.flush()
-  }
-
-  setDir(dir: FileSystemDirectoryHandle) {
-    this.dir = dir
   }
 
   private async loop() {
@@ -107,7 +122,6 @@ export class Saver {
       try {
         await this.idbChain
         await this.writeVerified(album)
-        this.saved = album
         this.savedAt = new Date()
         this.error = ''
         if (!this.pending) this.set('saved')
@@ -134,7 +148,7 @@ export class Saver {
     const before = await fh.getFile()
     if (this.lastMtime !== null && before.size > 0 && before.lastModified !== this.lastMtime) {
       // Changed behind our back (another program, a sync tool): keep that version before overwriting.
-      await writeBackup(this.dir, await before.text(), 'photobook-external')
+      await writeBackup(this.dir, await before.text(), '-changed-outside-app')
     }
     await writeText(this.dir, FILE_NAME, json)
     const after = await fh.getFile()

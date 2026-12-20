@@ -1,8 +1,7 @@
 // Opening a folder: read photobook.json (or import album.json read-only), compare with the browser copy, never overwrite a broken file.
 import { AlbumError, FILE_NAME, SCHEMA, createAlbum, validateAlbum, type Album } from '../core/model'
 import { isV2, migrateV2 } from '../core/migrate'
-import { idbGet } from './idb'
-import { BACKUP_DIR, localKey, stamp, writeText, type LocalCopy } from './save'
+import { BACKUP_DIR, readLocalCopy, stamp, writeText } from './save'
 
 export type OpenResult =
   | { kind: 'ok'; album: Album; mtime: number | null; notice?: string; existed: boolean }
@@ -37,7 +36,7 @@ async function latestBackups(dir: FileSystemDirectoryHandle): Promise<{ label: s
 
 async function localCopy(dir: FileSystemDirectoryHandle): Promise<Album | null> {
   try {
-    const c = await idbGet<LocalCopy>('local', localKey(dir))
+    const c = await readLocalCopy(dir)
     return c ? validateAlbum(JSON.parse(c.json)) : null
   } catch { return null }
 }
@@ -65,23 +64,30 @@ export async function openAlbum(dir: FileSystemDirectoryHandle): Promise<OpenRes
     return { kind: 'ok', album, mtime: file.lastModified, existed: true }
   }
 
-  // No photobook.json. Backups present means it was lost: offer them instead of silently starting over.
+  // No photobook.json. A browser copy or backups mean it was lost (or never reached the folder): offer them instead of starting over.
   const backups = await latestBackups(dir)
-  if (backups.length) {
-    const candidates = [...(local ? [{ label: `Copy in this browser (revision ${local.revision})`, album: local }] : []), ...backups]
-    return { kind: 'recover', reason: `${FILE_NAME} is missing but backups exist.`, candidates }
+  const imported = await importOld(dir)
+  if (backups.length || local) {
+    const candidates = [
+      ...(local ? [{ label: `Copy in this browser (revision ${local.revision})`, album: local }] : []),
+      ...backups,
+      ...(imported ? [{ label: 'Import album.json from the old app', album: imported }] : []),
+    ]
+    return { kind: 'recover', reason: `${FILE_NAME} is not in this folder, but an earlier version of this album exists.`, candidates }
   }
-
-  const old = await readFile(dir, 'album.json')
-  if (old) {
-    try {
-      const data = JSON.parse(await old.text())
-      if (isV2(data))
-        return {
-          kind: 'ok', album: migrateV2(data), mtime: null, existed: false,
-          notice: `Imported album.json from the old app (left untouched). Pages are now exactly the print size, so crops can shift slightly: check tight crops. ${''}`,
-        }
-    } catch { /* fall through to a new album; album.json stays untouched */ }
-  }
+  if (imported)
+    return {
+      kind: 'ok', album: imported, mtime: null, existed: false,
+      notice: 'Imported album.json from the old app (left untouched). Pages are now exactly the print size, so crops can shift slightly: check tight crops.',
+    }
   return { kind: 'ok', album: createAlbum(), mtime: null, existed: false }
+}
+
+async function importOld(dir: FileSystemDirectoryHandle): Promise<Album | null> {
+  const old = await readFile(dir, 'album.json')
+  if (!old) return null
+  try {
+    const data = JSON.parse(await old.text())
+    return isV2(data) ? migrateV2(data) : null
+  } catch { return null } // album.json stays untouched either way
 }

@@ -138,8 +138,7 @@ describe('commands', () => {
     expect(a.pages[0].tracks[0].cells[0].photo?.file).toBe('b.jpg')
     a = setLayout(a, p1.id, '1')
     expect(a.pages[0].tracks[0].cells[0].photo?.file).toBe('b.jpg')
-    expect(a.pages[1]).toBe(a.pages[1]) // untouched pages keep identity
-    expect(a.pages[1].id).toBe(p2.id)
+    expect(a.pages[1]).toBe(p2) // untouched pages keep identity
     expect(serialize(a0)).toBe(frozen)
   })
   it('validate round-trips and rejects garbage', () => {

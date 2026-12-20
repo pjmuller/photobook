@@ -77,6 +77,13 @@ export function addPages(album: Album, afterIndex: number): Album {
   return { ...album, pages }
 }
 
+/** Insert one page (only offered to make an odd, imported page count even). */
+export function addPage(album: Album, afterIndex: number): Album {
+  const pages = [...album.pages]
+  pages.splice(afterIndex + 1, 0, createPage('2-2'))
+  return { ...album, pages }
+}
+
 export function deletePages(album: Album, ids: string[]): Album {
   return { ...album, pages: album.pages.filter((p) => !ids.includes(p.id)) }
 }

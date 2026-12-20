@@ -67,8 +67,10 @@ function drawSpine(ctx: OffscreenCanvasRenderingContext2D, op: DrawOp, spine: { 
 }
 
 async function writePdf(dir: FileSystemDirectoryHandle, outDir: FileSystemDirectoryHandle, name: string, sheets: SheetPlan[], quality: number, tick: (label: string) => void) {
+  let existed = true
+  try { await outDir.getFileHandle(name) } catch { existed = false }
   const fh = await outDir.getFileHandle(name, { create: true })
-  const stream = await fh.createWritable()
+  const stream = await fh.createWritable() // writes go to a swap file; abort() leaves any previous PDF intact
   try {
     const pdf = new PdfWriter({ write: (c) => stream.write(c as Uint8Array<ArrayBuffer>) })
     await pdf.begin()
@@ -88,7 +90,7 @@ async function writePdf(dir: FileSystemDirectoryHandle, outDir: FileSystemDirect
     await stream.close()
   } catch (e) {
     await stream.abort().catch(() => {})
-    await outDir.removeEntry(name).catch(() => {})
+    if (!existed) await outDir.removeEntry(name).catch(() => {})
     throw e
   }
 }

@@ -1,5 +1,5 @@
 // App state: one immutable album in a shallowRef, undo/redo, transient UI state, and the folder session.
-import { computed, reactive, ref, shallowRef } from 'vue'
+import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue'
 import { createAlbum, serialize, type Album, type CellRef } from '../core/model'
 import { idbGet, idbSet } from '../io/idb'
 import { openAlbum } from '../io/open'
@@ -29,7 +29,7 @@ export const ui = reactive({
   spread: 0, // 0 = cover, j ≥ 1 = interior spread j − 1
   crop: null as CellRef | null,
   showBleed: false,
-  save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null },
+  save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null, localFailed: false },
 })
 
 export const photos = shallowRef(new Map<string, PhotoInfo>())
@@ -68,6 +68,7 @@ function apply(next: Album) {
 }
 
 export function undo() {
+  if (preview.value) return // a gesture is in flight: let it finish or cancel first
   const prev = undoStack.pop()
   if (!prev || !doc.value) return
   redoStack.push(doc.value)
@@ -76,6 +77,7 @@ export function undo() {
 }
 
 export function redo() {
+  if (preview.value) return
   const next = redoStack.pop()
   if (!next || !doc.value) return
   undoStack.push(doc.value)
@@ -142,58 +144,78 @@ export async function pickFolder() {
   }
 }
 
-/** Hold an exclusive Web Lock per album for the tab's lifetime. False if another tab holds it. */
-function takeLock(albumId: string): Promise<boolean> {
-  if (!navigator.locks) return Promise.resolve(true)
+/**
+ * Exclusive Web Lock per folder (by name), taken before the album is even read, held for the tab's lifetime.
+ * A second tab on the same folder opens read-only. Returns a release function, or null if another tab holds it.
+ */
+function takeLock(name: string): Promise<(() => void) | null> {
+  if (!navigator.locks) return Promise.resolve(() => {})
   return new Promise((resolve) => {
-    void navigator.locks.request(`photobook:${albumId}`, { ifAvailable: true }, async (lock) => {
-      resolve(!!lock)
-      if (lock) await new Promise(() => {})
+    void navigator.locks.request(`photobook-folder:${name}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) return resolve(null)
+      await new Promise<void>((release) => resolve(release))
     })
   })
 }
 
+let openSeq = 0
+let releaseLock: (() => void) | null = null
+let pendingDir: FileSystemDirectoryHandle | null = null
+let pendingLocked = false
+
 async function openDir(h: FileSystemDirectoryHandle) {
+  const seq = ++openSeq // a later open supersedes this one
+  const stale = () => seq !== openSeq
   ui.phase = 'loading'
   ui.error = ''
   ui.notice = ''
   ui.readonly = ''
-  dir = h
   ui.folderName = h.name
   try {
+    releaseLock?.()
+    releaseLock = await takeLock(h.name)
+    if (stale()) return
+    const locked = releaseLock !== null
     ui.loadingText = 'Reading photos…'
-    const scan = await scanFolder(h, (n) => (ui.loadingText = `Reading photos… ${n}`))
+    const scan = await scanFolder(h, (n) => { if (!stale()) ui.loadingText = `Reading photos… ${n}` })
+    if (stale()) return
     photoList.value = scan.photos
     photos.value = new Map(scan.photos.map((p) => [p.name, p]))
     unsupported.value = scan.unsupported
     ui.loadingText = 'Opening album…'
     const res = await openAlbum(h)
+    if (stale()) return
     if (res.kind === 'recover') {
-      ui.recover = { reason: res.reason, candidates: res.candidates }
+      if (!locked) return startEditor(h, res.candidates[0]?.album ?? createAlbum(), null, false, lockedMsg)
+      pendingDir = h
+      pendingLocked = locked
+      ui.recover = { reason: res.reason, candidates: res.candidates.map((c) => ({ label: c.label, album: markRaw(c.album) })) }
       ui.phase = 'recover'
       return
     }
-    if (res.kind === 'readonly') {
-      startEditor(res.album, null, false, res.reason)
-      return
-    }
-    await startEditor(res.album, res.mtime, res.existed, '', res.notice)
+    if (res.kind === 'readonly') return startEditor(h, res.album, null, false, res.reason)
+    startEditor(h, res.album, res.mtime, res.existed, locked ? '' : lockedMsg, res.notice)
   } catch (e) {
+    if (stale()) return
     ui.phase = 'start'
     ui.error = `Could not open the folder: ${(e as Error).message}`
   }
 }
 
-export async function chooseRecovery(album: Album | null) {
-  if (!dir) return
+const lockedMsg = 'This folder is open in another tab or window. This one is read-only; close the other to edit here.'
+
+export function chooseRecovery(album: Album | null) {
+  if (!pendingDir) return
   ui.recover = null
-  // the broken file was already copied aside; writing the chosen version is now safe
-  await startEditor(album ?? createAlbum(), null, false, '', album ? 'Recovered album. Check the last edits.' : 'Started a new album.', true)
+  // a broken file was already copied aside; writing the chosen version is now safe
+  const chosen = album ? toRaw(album) : createAlbum()
+  startEditor(pendingDir, chosen, null, false, pendingLocked ? '' : lockedMsg, album ? 'Recovered album. Check the last edits.' : 'Started a new album.', true)
+  pendingDir = null
 }
 
-async function startEditor(album: Album, mtime: number | null, existed: boolean, readonly: string, notice = '', forceWrite = false) {
-  const locked = readonly ? false : await takeLock(album.albumId)
-  ui.readonly = readonly || (locked ? '' : 'This album is open in another tab or window. This one is read-only; close the other to edit here.')
+function startEditor(h: FileSystemDirectoryHandle, album: Album, mtime: number | null, existed: boolean, readonly: string, notice = '', forceWrite = false) {
+  dir = h
+  ui.readonly = readonly
   undoStack.length = redoStack.length = 0
   doc.value = album
   preview.value = null
@@ -206,7 +228,7 @@ async function startEditor(album: Album, mtime: number | null, existed: boolean,
     saver = null
     return
   }
-  saver = new Saver(dir!, syncSave, mtime)
+  saver = new Saver(h, syncSave, mtime)
   syncSave()
   if (existed) void saver.backup(album).catch(() => {})
   if (!existed || forceWrite || notice) saver.schedule(album)
@@ -217,6 +239,7 @@ function syncSave() {
   ui.save.state = saver.state
   ui.save.error = saver.error
   ui.save.at = saver.savedAt
+  ui.save.localFailed = saver.localFailed
 }
 
 export const flushSave = () => saver?.flush() ?? Promise.resolve()
