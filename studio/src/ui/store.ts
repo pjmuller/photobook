@@ -29,6 +29,7 @@ export const ui = reactive({
   spread: 0, // 0 = cover, j ≥ 1 = interior spread j − 1
   crop: null as CellRef | null,
   showBleed: false,
+  hideUsed: false,
   save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null, localFailed: false },
 })
 

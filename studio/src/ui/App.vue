@@ -13,6 +13,7 @@ import PageView from './PageView.vue'
 import CoverView from './CoverView.vue'
 import PhotoBank from './PhotoBank.vue'
 import ExportPanel from './ExportPanel.vue'
+import DisplayMenu from './DisplayMenu.vue'
 
 const stage = ref<HTMLElement | null>(null)
 const stageSize = ref({ w: 1200, h: 700 })
@@ -211,7 +212,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
         </template>
       </div>
       <div class="group end">
-        <label v-if="spread.kind !== 'cover'" class="toggle" title="Show the 3 mm that is cut off"><input type="checkbox" v-model="ui.showBleed" data-bleed-toggle /> Cut edge</label>
+        <DisplayMenu :cover="spread.kind === 'cover'" />
         <button class="primary" data-export @click="showExport = true">Export PDFs</button>
       </div>
     </header>
@@ -276,7 +277,6 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 .pill.error { background: var(--danger); color: #fff; font-weight: 600; }
 .pill.readonly { background: var(--warn); color: #fff; }
 .spine input { width: 110px; margin-left: 4px; }
-.toggle { display: flex; gap: 4px; align-items: center; font-size: 13px; cursor: pointer; }
 .banner { padding: 8px 16px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 .banner.err { background: var(--danger-bg); color: var(--danger); }
 .banner.info { background: var(--accent-bg); color: var(--text); }

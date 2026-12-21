@@ -9,8 +9,13 @@ test('open, place, swap, remove, resize, crop, undo — survives reload', async 
   let a = await album(page)
   expect(a.schema).toBe(3)
   expect(a.pages).toHaveLength(24)
-  await expect(page.locator('.bank-head')).toContainText('30')
-  await expect(page.locator('.bank-head')).toContainText("2 file(s) can't be used")
+  await page.click('[data-display]')
+  await expect(page.locator('[data-display-menu]')).toContainText('30 photos')
+  await expect(page.locator('[data-display-menu]')).toContainText("2 file(s) can't be used")
+  await page.check('[data-hide-used]')
+  await page.uncheck('[data-hide-used]')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-display-menu]')).toHaveCount(0)
 
   // bank is sorted by EXIF date, not by name: #1 first
   const firstName = await page.locator('[data-photo]').first().getAttribute('data-photo')

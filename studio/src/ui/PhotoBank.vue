@@ -2,18 +2,17 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { usedFiles, allPlacements } from '../core/model'
 import { photoUrl } from '../io/photos'
-import { go, photoList, spreadOfRef, ui, unsupported, view } from './store'
+import { go, photoList, spreadOfRef, ui, view } from './store'
 import { drag, startPhotoDrag } from './drag'
 
 const ITEM = 188 // px per item: .thumb width 180 + 8 gap
 const scroller = ref<HTMLElement | null>(null)
 const scrollLeft = ref(0)
 const width = ref(1200)
-const hideUsed = ref(false)
 const urls = shallowReactive(new Map<string, string>())
 
 const used = computed(() => (view.value ? usedFiles(view.value) : new Map<string, number>()))
-const items = computed(() => (hideUsed.value ? photoList.value.filter((p) => !used.value.has(p.name)) : photoList.value))
+const items = computed(() => (ui.hideUsed ? photoList.value.filter((p) => !used.value.has(p.name)) : photoList.value))
 const range = computed(() => {
   const first = Math.max(0, Math.floor(scrollLeft.value / ITEM) - 4)
   const last = Math.min(items.value.length, Math.ceil((scrollLeft.value + width.value) / ITEM) + 4)
@@ -47,13 +46,7 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 
 <template>
   <div class="bank" :class="{ target: drag?.from && drag.over === 'bank' }" data-drop="bank">
-    <div class="bank-head">
-      <strong>Photos</strong>
-      <span class="muted">{{ photoList.length }} · {{ used.size }} used</span>
-      <label class="muted"><input type="checkbox" v-model="hideUsed" /> Hide used</label>
-      <span v-if="unsupported.length" class="warn" :title="unsupported.join('\n')">{{ unsupported.length }} file(s) can't be used (not JPEG)</span>
-      <span class="muted right" v-if="drag?.from">Drop here to remove from the page</span>
-    </div>
+    <div v-if="drag?.from" class="drop-hint">Drop here to remove from the page</div>
     <div ref="scroller" class="strip" @scroll="scrollLeft = ($event.target as HTMLElement).scrollLeft" @wheel.passive="onWheel">
       <div class="track" :style="{ width: `${items.length * ITEM}px` }">
         <div
@@ -70,13 +63,9 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day
 </template>
 
 <style scoped>
-.bank { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 0 10px; }
+.bank { position: relative; border-top: 1px solid var(--line); background: var(--panel); padding: 8px 0; }
 .bank.target { background: var(--danger-bg); }
-.bank-head { display: flex; gap: 14px; align-items: center; font-size: 13px; padding: 0 16px 6px; }
-.bank-head label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
-.right { margin-left: auto; }
-.muted { color: var(--muted); }
-.warn { color: var(--warn); cursor: help; }
+.drop-hint { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; font-size: 15px; font-weight: 600; color: var(--danger); background: color-mix(in srgb, var(--danger-bg) 80%, transparent); pointer-events: none; }
 .strip { overflow-x: auto; overflow-y: hidden; height: 148px; padding: 0 16px; }
 .track { position: relative; height: 140px; }
 .thumb { position: absolute; top: 0; width: 180px; height: 136px; border-radius: 6px; background: var(--cell-empty); display: grid; place-items: center; cursor: grab; touch-action: none; overflow: hidden; }

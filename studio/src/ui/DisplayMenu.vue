@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { usedFiles } from '../core/model'
+import { photoList, ui, unsupported, view } from './store'
+
+defineProps<{ cover: boolean }>()
+const open = ref(false)
+const root = ref<HTMLElement | null>(null)
+const used = computed(() => (view.value ? usedFiles(view.value).size : 0))
+
+const close = (e: PointerEvent) => { if (open.value && !root.value?.contains(e.target as Node)) open.value = false }
+const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') open.value = false }
+onMounted(() => { window.addEventListener('pointerdown', close, true); window.addEventListener('keydown', onKey) })
+onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', onKey) })
+</script>
+
+<template>
+  <div ref="root" class="menu">
+    <button class="small" :aria-expanded="open" data-display @click="open = !open">
+      Display <span v-if="unsupported.length" class="dot" title="Some files can't be used">!</span> ▾
+    </button>
+    <div v-if="open" class="pop" data-display-menu>
+      <label :class="{ off: cover }" title="Show the 3 mm that is cut off">
+        <input type="checkbox" v-model="ui.showBleed" :disabled="cover" data-bleed-toggle /> Cut edge
+      </label>
+      <label><input type="checkbox" v-model="ui.hideUsed" data-hide-used /> Hide used photos</label>
+      <div class="muted" data-photo-count>{{ photoList.length }} photos · {{ used }} used</div>
+      <div v-if="unsupported.length" class="warn" :title="unsupported.join('\n')">{{ unsupported.length }} file(s) can't be used (not JPEG)</div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.menu { position: relative; }
+.dot { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 8px; background: var(--warn); color: #fff; font-size: 11px; font-weight: 700; }
+.pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 220px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; }
+.pop label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.pop label.off { opacity: 0.5; cursor: default; }
+.muted { color: var(--muted); }
+.warn { color: var(--warn); cursor: help; }
+</style>
