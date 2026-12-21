@@ -12,7 +12,8 @@ test('screens', async ({ page }) => {
   await expect(page.locator('.spread .clip img').first()).toBeVisible()
   await page.waitForTimeout(2500)
   await page.screenshot({ path: 'test-results/shots/editor.png' })
-  await page.locator('.spread .page-wrap.right [data-cell]').first().dblclick()
+  // crop a bottom-row cell: nothing may hang below it and get clipped
+  await page.locator('.spread .page-wrap.right [data-cell]').last().dblclick()
   await page.waitForTimeout(800)
   await page.screenshot({ path: 'test-results/shots/crop.png' })
   await page.keyboard.press('Escape')

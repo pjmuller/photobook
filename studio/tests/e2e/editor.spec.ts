@@ -58,19 +58,20 @@ test('open, place, swap, remove, resize, crop, undo — survives reload', async 
   await waitSaved(page)
   expect((await album(page)).pages[1].tracks[0].cells[0].weight).toBeCloseTo(w0, 6)
 
-  // crop: double-click, pan, zoom with the slider, Done
+  // crop: double-click, wheel zoom (×2), pan, Escape; no toolbar
   await cells.nth(0).dblclick()
   await expect(page.locator('.cell.cropping')).toBeVisible()
   const cb = (await cells.nth(0).boundingBox())!
-  await page.locator('.crop-bar input').fill('2')
   await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 3)
+  await page.mouse.wheel(0, -Math.log(2) / 0.002)
   await page.mouse.down()
   await page.mouse.move(cb.x + cb.width / 2 - 60, cb.y + cb.height / 3 - 40, { steps: 6 })
   await page.mouse.up()
-  await page.click('.crop-bar button.primary')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cell.cropping')).toHaveCount(0)
   await waitSaved(page)
   const ph = (await album(page)).pages[1].tracks[0].cells[0].photo
-  expect(ph.zoom).toBeCloseTo(2, 2)
+  expect(ph.zoom).toBeCloseTo(2, 1)
   expect(ph.fx).toBeGreaterThan(0.5)
   expect(ph.fy).toBeGreaterThan(0.5)
 
