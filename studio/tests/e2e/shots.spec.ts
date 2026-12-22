@@ -25,4 +25,20 @@ test('screens', async ({ page }) => {
   await page.selectOption('[data-spread-select]', '0')
   await page.waitForTimeout(1500)
   await page.screenshot({ path: 'test-results/shots/cover.png' })
+
+  for (const [w, h] of [[1440, 790], [1280, 640]]) {
+    await page.setViewportSize({ width: w, height: h })
+    await page.selectOption('[data-spread-select]', '2')
+    await page.click('[data-gallery-open]')
+    await page.waitForTimeout(6000)
+    await page.screenshot({ path: `test-results/shots/gallery-${w}.png` })
+    const b = (await page.locator('[data-gallery-photo]').nth(14).boundingBox())!
+    await page.mouse.move(b.x + 30, b.y + 30)
+    await page.mouse.down()
+    await page.mouse.move(w * 0.3, h * 0.4, { steps: 8 })
+    await page.screenshot({ path: `test-results/shots/gallery-drag-${w}.png` })
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await page.keyboard.press('Escape')
+  }
 })

@@ -91,11 +91,12 @@ export type Tier = 'thumb' | 'preview'
 const EDGE: Record<Tier, number> = { thumb: 320, preview: 2000 }
 
 let active = 0
-const queue: (() => void)[] = []
-async function slot<T>(fn: () => Promise<T>): Promise<T> {
-  if (active >= 2) await new Promise<void>((r) => queue.push(r))
+const queue: { key: string; go: () => void }[] = []
+/** Newest request first: after a fast scroll, what is on screen now loads before what went past. */
+async function slot<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  if (active >= 2) await new Promise<void>((r) => queue.push({ key, go: r }))
   active++
-  try { return await fn() } finally { active--; queue.shift()?.() }
+  try { return await fn() } finally { active--; queue.pop()?.go() }
 }
 
 async function render(info: PhotoInfo, tier: Tier): Promise<Blob> {
@@ -136,7 +137,7 @@ class UrlCache {
   }
 }
 
-const caches: Record<Tier, UrlCache> = { thumb: new UrlCache(600), preview: new UrlCache(40) }
+const caches: Record<Tier, UrlCache> = { thumb: new UrlCache(3000), preview: new UrlCache(40) }
 const inflight = new Map<string, Promise<string>>()
 
 /** Object URL for a photo at a tier. Cached in IndexedDB by name+size+mtime. */
@@ -149,7 +150,7 @@ export function photoUrl(info: PhotoInfo, tier: Tier): Promise<string> {
     p = (async () => {
       let blob = await idbGet<Blob>('cache', key).catch(() => undefined)
       if (!blob) {
-        blob = await slot(() => render(info, tier))
+        blob = await slot(key, () => render(info, tier))
         void idbSet('cache', key, blob).catch(() => {})
       }
       const url = URL.createObjectURL(blob)
@@ -157,6 +158,9 @@ export function photoUrl(info: PhotoInfo, tier: Tier): Promise<string> {
       return url
     })().finally(() => inflight.delete(key))
     inflight.set(key, p)
+  } else {
+    const i = queue.findIndex((q) => q.key === key)
+    if (i >= 0) queue.push(...queue.splice(i, 1)) // asked for again: back on screen
   }
   return p
 }

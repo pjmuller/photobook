@@ -1,0 +1,106 @@
+import { expect, test, type Page } from '@playwright/test'
+import { album, dragTo, openFresh, waitSaved } from './helpers'
+
+const cell = '.spread [data-cell]'
+const top = (page: Page) => page.locator('[data-gallery] .scroll').evaluate((e) => e.scrollTop)
+/** A photo that is fully on screen in the overview, from the last visible row. */
+const lastSeen = (page: Page) => page.evaluate(() => {
+  const box = document.querySelector('[data-gallery] .scroll')!.getBoundingClientRect()
+  const on = [...document.querySelectorAll<HTMLElement>('[data-gallery-photo]')].filter((e) => {
+    const r = e.getBoundingClientRect()
+    return r.top >= box.top && r.bottom <= box.bottom && !e.classList.contains('used')
+  })
+  return on[on.length - 1].dataset.galleryPhoto!
+})
+
+for (const [width, height] of [[1280, 640], [1024, 480]]) {
+  test(`photo overview at ${width}×${height}: cancel, miss, drop and reopen keep place and work`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openFresh(page)
+    await waitSaved(page)
+    await page.click('[aria-label="Next spread"]')
+    const before = await album(page)
+
+    await page.click('[data-gallery-open]')
+    await expect(page.locator('[data-gallery-photo]').first()).toBeVisible()
+    await page.locator('[data-gallery] .scroll').evaluate((e) => (e.scrollTop = 90))
+    await page.waitForTimeout(100)
+    const y = await top(page)
+    if (height === 480) expect(y).toBe(90)
+    const file = await lastSeen(page)
+    const photo = `[data-gallery-photo="${file}"]`
+
+    // the overview is out of the way as soon as the drag starts
+    const b = (await page.locator(photo).boundingBox())!
+    await page.mouse.move(b.x + 20, b.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(b.x + 30, b.y + 20, { steps: 3 })
+    await expect(page.locator('[data-gallery]')).toHaveCSS('opacity', '0')
+    await expect(page.locator('[data-gallery-close]')).toHaveCount(0)
+    // Escape while dragging: back in the overview, nothing placed
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(page.locator('[data-gallery]')).toHaveCSS('opacity', '1')
+    expect(await top(page)).toBe(y)
+
+    // dropped beside a page: same
+    await dragTo(page, photo, '.strip')
+    await expect(page.locator('[data-gallery]')).toHaveCSS('opacity', '1')
+    expect(await top(page)).toBe(y)
+    expect(await album(page)).toEqual(before)
+
+    // the dragged thumbnail disappears (a resize can do that): the drag ends, nothing stuck, nothing placed
+    const c = (await page.locator(photo).boundingBox())!
+    await page.mouse.move(c.x + 20, c.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(c.x + 40, c.y + 20, { steps: 3 })
+    await page.locator(photo).evaluate((e) => e.remove())
+    await expect(page.locator('[data-gallery]')).toHaveCSS('opacity', '1')
+    await page.mouse.up()
+    expect(await album(page)).toEqual(before)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('g')
+    await expect(page.locator(photo)).toBeVisible()
+    expect(await top(page)).toBe(y)
+
+    // the pages behind the overview cannot be reached with the keyboard
+    await expect(page.locator('.stage')).toHaveAttribute('inert', '')
+
+    // dropped on a cell: placed, pages stay, the strip shows the photo and its neighbours
+    await dragTo(page, photo, `${cell} >> nth=1`)
+    await expect(page.locator('[data-gallery]')).toHaveCount(0)
+    await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[1].photo?.file).toBe(file)
+    await expect(page.locator(`[data-photo="${file}"]`)).toBeInViewport()
+
+    // reopened where it was, with the placed photo marked
+    await page.keyboard.press('g')
+    await expect(page.locator(`${photo}.last.used`)).toBeInViewport()
+    expect(await top(page)).toBe(y)
+
+    // arrow keys do not turn the hidden pages; Escape closes
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-gallery]')).toHaveCount(0)
+    await expect(page.locator('[data-spread-select]')).toHaveValue('2')
+
+    // with used photos hidden, the strip still lands next to the placed photo
+    await page.click('[data-display]')
+    await page.check('[data-hide-used]')
+    await page.keyboard.press('Escape')
+    await page.click('[data-gallery-open]')
+    await expect(page.locator(photo)).toHaveCount(0)
+    const second = await lastSeen(page)
+    await dragTo(page, `[data-gallery-photo="${second}"]`, `${cell} >> nth=0`)
+    await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[0].photo?.file).toBe(second)
+    expect(await page.locator('.strip').evaluate((e) => e.scrollLeft)).toBeGreaterThan(0)
+
+    // undo works as for any drop, and all of it survives a reload
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[0].photo).toBeUndefined()
+    await waitSaved(page)
+    const done = await album(page)
+    await page.reload()
+    await waitSaved(page)
+    expect(await album(page)).toEqual(done)
+  })
+}

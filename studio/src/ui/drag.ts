@@ -25,7 +25,7 @@ export function capture(e: PointerEvent, t: Track) {
     el.removeEventListener('pointermove', move)
     el.removeEventListener('pointerup', up)
     el.removeEventListener('pointercancel', cancel)
-    el.removeEventListener('lostpointercapture', cancel)
+    document.removeEventListener('lostpointercapture', lost)
     window.removeEventListener('keydown', key, true)
     window.removeEventListener('blur', cancel)
     try { el.releasePointerCapture(id) } catch { /* already released */ }
@@ -35,13 +35,14 @@ export function capture(e: PointerEvent, t: Track) {
   const move = (ev: PointerEvent) => ev.pointerId === id && t.move(ev)
   const up = (ev: PointerEvent) => ev.pointerId === id && finish(true, ev)
   const cancel = () => finish(false)
+  const lost = (ev: PointerEvent) => ev.pointerId === id && finish(false)
   const key = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') { ev.stopPropagation(); finish(false) }
   }
   el.addEventListener('pointermove', move)
   el.addEventListener('pointerup', up)
   el.addEventListener('pointercancel', cancel)
-  el.addEventListener('lostpointercapture', cancel)
+  document.addEventListener('lostpointercapture', lost) // on document: also fires when the element itself is removed
   window.addEventListener('keydown', key, true)
   window.addEventListener('blur', cancel)
 }
@@ -54,8 +55,8 @@ function dropTarget(x: number, y: number): string | null {
   return null
 }
 
-/** Photo drag from the bank (`from` = null) or from a cell. `onClick` runs when the pointer did not move. */
-export function startPhotoDrag(e: PointerEvent, file: string, from: CellRef | null, onClick?: () => void) {
+/** Photo drag from the bank (`from` = null) or from a cell. `click` runs when the pointer did not move, `placed` after a drop on a page. */
+export function startPhotoDrag(e: PointerEvent, file: string, from: CellRef | null, on: { click?(): void; placed?(): void } = {}) {
   if (e.button !== 0) return
   const x0 = e.clientX
   const y0 = e.clientY
@@ -68,7 +69,7 @@ export function startPhotoDrag(e: PointerEvent, file: string, from: CellRef | nu
     },
     end(ev) {
       drag.value = null
-      if (!started) return onClick?.()
+      if (!started) return on.click?.()
       const target = dropTarget(ev.clientX, ev.clientY)
       const album = doc.value
       if (!target || !album) return
@@ -80,7 +81,10 @@ export function startPhotoDrag(e: PointerEvent, file: string, from: CellRef | nu
       if (!to) return
       if (from) {
         if (refKey(from) !== target) commit(swap(album, from, to))
-      } else commit(placeFile(album, to, file))
+      } else {
+        commit(placeFile(album, to, file))
+        on.placed?.()
+      }
     },
     cancel() {
       drag.value = null

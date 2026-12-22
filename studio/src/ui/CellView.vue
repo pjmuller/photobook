@@ -138,8 +138,7 @@ function onDblClick() {
 .cell.cropping { z-index: 10; outline: 3px solid var(--accent); cursor: move; }
 .cell.cropping .clip { z-index: 6; }
 .cell:not(.cropping):not(.empty) { cursor: grab; }
-.cell.over .clip { outline: 3px solid var(--accent); outline-offset: -3px; }
-.cell.over .clip::after { content: ''; position: absolute; inset: 0; background: var(--accent); opacity: 0.18; }
+.cell.over .clip::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 9px var(--accent); } /* wide: page-edge cells lose the outer 3 mm */
 .placeholder { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 12px; color: var(--muted); padding: 6px; }
 .missing .placeholder { color: var(--danger); background: var(--danger-bg); }
 .hint { opacity: 0; transition: opacity 0.15s; }

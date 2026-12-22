@@ -1,6 +1,6 @@
 // App state: one immutable album in a shallowRef, undo/redo, transient UI state, and the folder session.
 import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue'
-import { createAlbum, serialize, type Album, type CellRef } from '../core/model'
+import { allPlacements, createAlbum, serialize, usedFiles, type Album, type CellRef } from '../core/model'
 import { idbGet, idbSet } from '../io/idb'
 import { openAlbum } from '../io/open'
 import { scanFolder, type PhotoInfo } from '../io/photos'
@@ -30,12 +30,23 @@ export const ui = reactive({
   crop: null as CellRef | null,
   showBleed: false,
   hideUsed: false,
+  gallery: false, // the photo overview over the pages
+  galleryTop: 0, // its scroll position, kept while closed
+  reveal: '', // photo the strip should scroll to
+  placed: '', // last photo put on a page, outlined in the overview
+  findPlaced: false, // the overview opens where that photo is
   save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null, localFailed: false },
 })
 
 export const photos = shallowRef(new Map<string, PhotoInfo>())
 export const photoList = shallowRef<PhotoInfo[]>([])
 export const unsupported = shallowRef<string[]>([])
+/** Photos the strip and the overview list. */
+export const bankPhotos = computed(() => {
+  if (!ui.hideUsed || !view.value) return photoList.value
+  const used = usedFiles(view.value)
+  return photoList.value.filter((p) => !used.has(p.name))
+})
 
 let dir: FileSystemDirectoryHandle | null = null
 let saver: Saver | null = null
@@ -223,6 +234,10 @@ function startEditor(h: FileSystemDirectoryHandle, album: Album, mtime: number |
   ui.notice = notice
   ui.spread = 1
   ui.crop = null
+  ui.gallery = false
+  ui.galleryTop = 0
+  ui.placed = ''
+  ui.findPlaced = false
   ui.phase = 'editor'
   if (ui.readonly) {
     ui.save.state = 'readonly'
@@ -262,4 +277,15 @@ export function downloadJson() {
   a.download = `photobook-r${doc.value.revision}.json`
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+export function photoPlaced(file: string) {
+  ui.placed = file
+  ui.findPlaced = true
+}
+
+/** Show the page a photo is on. */
+export function jumpToPhoto(file: string) {
+  if (!view.value) return
+  for (const { ref, photo } of allPlacements(view.value)) if (photo.file === file) return go(spreadOfRef(ref))
 }

@@ -12,6 +12,7 @@ import { photos } from './store'
 import PageView from './PageView.vue'
 import CoverView from './CoverView.vue'
 import PhotoBank from './PhotoBank.vue'
+import PhotoGallery from './PhotoGallery.vue'
 import ExportPanel from './ExportPanel.vue'
 import DisplayMenu from './DisplayMenu.vue'
 
@@ -103,8 +104,9 @@ function onKey(e: KeyboardEvent) {
     return e.shiftKey ? redo() : undo()
   }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); return redo() }
-  if (e.key === 'Escape') { ui.crop = null; confirmDelete.value = false; return }
-  if (ui.crop || showExport.value || ui.phase !== 'editor') return
+  if (e.key === 'Escape') { ui.crop = null; confirmDelete.value = false; ui.gallery = false; return }
+  if (e.key === 'g' && !mod && !ui.crop && !drag.value && !showExport.value && !confirmDelete.value && ui.phase === 'editor') { ui.gallery = !ui.gallery; return }
+  if (ui.crop || ui.gallery || showExport.value || ui.phase !== 'editor') return
   if (e.key === 'ArrowLeft') go(ui.spread - 1)
   if (e.key === 'ArrowRight') go(ui.spread + 1)
 }
@@ -188,6 +190,8 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
         <button class="icon" :disabled="!canUndo" title="Undo (⌘Z)" aria-label="Undo" @click="undo">↶</button>
         <button class="icon" :disabled="!canRedo" title="Redo (⇧⌘Z)" aria-label="Redo" @click="redo">↷</button>
       </div>
+      <button v-if="ui.gallery && !drag" class="primary" data-gallery-close title="Back to the pages (G or Esc)" @click="ui.gallery = false">← Back to pages</button>
+      <template v-else>
       <div class="group nav">
         <button class="icon" :disabled="ui.spread === 0" aria-label="Previous spread" @click="go(ui.spread - 1)">‹</button>
         <select :value="ui.spread" aria-label="Go to spread" data-spread-select @change="go(Number(($event.target as HTMLSelectElement).value))">
@@ -211,9 +215,10 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
           <button class="small danger sep" :disabled="spread.left === null || spread.right === null" title="Delete these two pages" @click="confirmDelete = true">Delete pages</button>
         </template>
       </div>
+      </template>
       <div class="group end">
         <DisplayMenu :cover="spread.kind === 'cover'" />
-        <button class="primary" data-export @click="showExport = true">Export PDFs</button>
+        <button class="primary" data-export @click="ui.gallery = false; showExport = true">Export PDFs</button>
       </div>
     </header>
 
@@ -224,7 +229,8 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
     </div>
     <div v-if="ui.notice" class="banner info">{{ ui.notice }} <button class="small" @click="ui.notice = ''">OK</button></div>
 
-    <section ref="stage" class="stage">
+    <div class="work">
+    <section ref="stage" class="stage" :inert="ui.gallery && !drag">
      <div class="stage-inner">
       <div v-if="spread.kind !== 'cover' && ui.showBleed" class="spread-label">The shaded 3 mm edge is cut off when the book is trimmed.</div>
       <CoverView v-if="spread.kind === 'cover'" :scale="scale" />
@@ -243,7 +249,9 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
      </div>
     </section>
 
-    <PhotoBank />
+    <PhotoBank :inert="ui.gallery && !drag" />
+    <PhotoGallery v-if="ui.gallery" />
+    </div>
 
     <div v-if="confirmDelete" class="backdrop" @pointerdown.self="confirmDelete = false">
       <div class="dialog">
@@ -280,7 +288,8 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 .banner { padding: 8px 16px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 .banner.err { background: var(--danger-bg); color: var(--danger); }
 .banner.info { background: var(--accent-bg); color: var(--text); }
-.stage { position: relative; overflow: hidden; min-height: 0; flex: 1; }
+.work { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage { position: relative; isolation: isolate; overflow: hidden; min-height: 0; flex: 1; }
 .stage-inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 24px; }
 .spread-label { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 13px; pointer-events: none; }
 .spread { display: flex; gap: 0; align-items: flex-end; }

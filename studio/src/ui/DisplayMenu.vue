@@ -9,9 +9,9 @@ const root = ref<HTMLElement | null>(null)
 const used = computed(() => (view.value ? usedFiles(view.value).size : 0))
 
 const close = (e: PointerEvent) => { if (open.value && !root.value?.contains(e.target as Node)) open.value = false }
-const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') open.value = false }
-onMounted(() => { window.addEventListener('pointerdown', close, true); window.addEventListener('keydown', onKey) })
-onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', onKey) })
+const onKey = (e: KeyboardEvent) => { if (open.value && e.key === 'Escape') { e.stopPropagation(); open.value = false } }
+onMounted(() => { window.addEventListener('pointerdown', close, true); window.addEventListener('keydown', onKey, true) })
+onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', onKey, true) })
 </script>
 
 <template>
