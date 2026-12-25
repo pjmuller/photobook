@@ -73,7 +73,10 @@ export async function scanFolder(dir: FileSystemDirectoryHandle, onProgress?: (n
   const photos: PhotoInfo[] = []
   let i = 0
   await pool(entries, 6, async ([name, h]) => {
-    const info = await inspect(name, h).catch(() => null)
+    const info = await inspect(name, h).catch((e) => {
+      if (e instanceof NoDecoder) throw e
+      return null
+    })
     if (info) photos.push(info)
     else unsupported.push(name)
     onProgress?.(++i)
@@ -92,6 +95,12 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
 
 // ---------- TIFF and HEIC worker ----------
 
+class Undecodable extends Error {}
+/** No network, or a tab from before an update: the photos are fine, so never report them as unusable. */
+class NoDecoder extends Error {
+  constructor() { super('part of the app could not be loaded. Check the internet connection, then reload this page.') }
+}
+
 let worker: Worker | null = null
 let idle: ReturnType<typeof setTimeout> | undefined
 let lastId = 0
@@ -106,12 +115,12 @@ function ask(req: Ask): Promise<DecodeReply> {
       const w = waiting.get(e.data.id)
       waiting.delete(e.data.id)
       if (!waiting.size) idle = setTimeout(stop, 20_000) // gives its memory back
-      if (e.data.error) w?.fail(new Undecodable(e.data.error))
+      if (e.data.error) w?.fail(e.data.offline ? new NoDecoder() : new Undecodable(e.data.error))
       else w?.ok(e.data)
     }
-    worker.onerror = (e) => {
+    worker.onerror = () => {
       stop()
-      for (const w of waiting.values()) w.fail(new Error(e.message || 'Photo decoder stopped'))
+      for (const w of waiting.values()) w.fail(new NoDecoder())
       waiting.clear()
     }
   }
@@ -139,8 +148,6 @@ async function slot<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 /** Told when a TIFF or HEIC turns out to be damaged: its header was fine, so the scan let it through. */
 export const onDamaged = { call: (_name: string) => {} }
-class Undecodable extends Error {}
-
 const inBrowser = (info: PhotoInfo) => info.kind === 'jpeg' || info.kind === 'native'
 
 async function render(info: PhotoInfo, tier: Tier): Promise<Blob> {

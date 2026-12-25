@@ -103,3 +103,14 @@ test('damaged photos with a readable header are taken out and listed as unusable
   await expect(page.locator('[data-unsupported]')).toContainText('cut-short.heic')
   await expect(page.locator('[data-unsupported]')).toContainText('cut-hole.tiff')
 })
+
+test('decoder does not load: says so instead of calling good photos unusable, and works once it does', async ({ page, context }) => {
+  await context.route(/geotiff/, (r) => r.abort())
+  await openFresh(page, {}, ['fmt-turned.tiff', 'orient-1.jpg'])
+  await expect(page.locator('.card .err')).toContainText('could not be loaded')
+  expect(await album(page)).toBeNull()
+  await context.unroute(/geotiff/)
+  await page.reload()
+  if (await page.locator('[data-reopen]').isVisible().catch(() => false)) await page.click('[data-reopen]')
+  await expect(page.locator('[data-photo="fmt-turned.tiff"] img')).toBeVisible({ timeout: 20_000 })
+})

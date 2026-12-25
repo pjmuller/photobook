@@ -164,7 +164,9 @@ interface Heif {
 let heif: Promise<Heif> | null = null
 const loadHeif = () => (heif ??= (async () => {
   const [{ default: init }, { default: wasm }] = await Promise.all([import('libheif-js/libheif-wasm/libheif.js'), import('libheif-js/libheif-wasm/libheif.wasm?url')])
-  const wasmBinary = await (await fetch(wasm)).arrayBuffer()
+  const res = await fetch(wasm)
+  if (!res.ok || res.headers.get('content-type')?.includes('html')) throw new TypeError('Failed to fetch the HEIC decoder')
+  const wasmBinary = await res.arrayBuffer()
   const lib = await new Promise<Heif>((resolve) => { const m: Heif = init({ wasmBinary, onRuntimeInitialized: () => setTimeout(() => resolve(m)) }) })
   return lib
 })().catch((e) => { heif = null; throw e }))

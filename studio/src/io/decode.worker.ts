@@ -4,7 +4,7 @@ import { decode, measure, type Kind } from './decode'
 import { toJpeg } from './jpeg'
 
 export type DecodeRequest = { id: number; file: File; kind: Kind } & ({ op: 'measure' } | { op: 'render'; edges: number[] })
-export type DecodeReply = { id: number; error?: string; size?: { w: number; h: number }; blobs?: Blob[] }
+export type DecodeReply = { id: number; error?: string; /** the decoder did not load: says nothing about the photo */ offline?: boolean; size?: { w: number; h: number }; blobs?: Blob[] }
 
 let last: Promise<unknown> = Promise.resolve()
 self.onmessage = (e: MessageEvent<DecodeRequest>) => {
@@ -20,7 +20,10 @@ self.onmessage = (e: MessageEvent<DecodeRequest>) => {
           for (const edge of m.edges) reply.blobs.push(await toJpeg(bmp, edge))
         } finally { bmp.close() }
       }
-    } catch (err) { reply.error = (err as Error)?.message || String(err) }
+    } catch (err) {
+      reply.error = (err as Error)?.message || String(err)
+      reply.offline = err instanceof TypeError && /fetch|import|module script/i.test(reply.error)
+    }
     ;(self as unknown as Worker).postMessage(reply)
   })
 }

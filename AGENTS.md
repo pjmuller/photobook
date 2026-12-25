@@ -51,4 +51,4 @@ Details (fault hook, PDF checks, what tests can't cover): [verify skill](.agents
 
 ## Ship
 
-Commit to `main`, push (also redeploys the old app via GitHub Pages). Deploy studio: `cd studio && pnpm run deploy` (wrangler static assets; credentials via repo `mise.toml` → `~/.config/mise-env/pjmuller/photobook.env`, ProBackup BV Cloudflare account where PJ's personal sites live). Then rerun the live lane once the site serves the new build (its `assets/*.js` name equals `dist/`'s; right after a deploy the old one can still answer).
+Commit to `main`, push (also redeploys the old app via GitHub Pages). Deploy studio: `cd studio && pnpm run deploy` (wrangler static assets; credentials via repo `mise.toml` → `~/.config/mise-env/pjmuller/photobook.env`, ProBackup BV Cloudflare account where PJ's personal sites live). Then rerun the live lane once the site serves the new build (its `assets/*.js` name equals `dist/`'s; right after a deploy the old one can still answer, and for a minute some assets come back as the HTML page: blank screens in the first live test are that, so wait and rerun).
