@@ -3,6 +3,7 @@
 import { PdfWriter } from '../core/pdf'
 import { coverPlan, interiorPlan, type DrawOp, type SheetPlan } from '../core/plan'
 import type { Album } from '../core/model'
+import { decode } from './decode'
 
 export interface ExportRequest {
   dir: FileSystemDirectoryHandle
@@ -27,7 +28,7 @@ const post = (m: ExportMessage) => (self as unknown as Worker).postMessage(m)
 
 async function encode(dir: FileSystemDirectoryHandle, op: DrawOp, quality: number, spine?: { text: string; x: number; w: number }) {
   const file = await (await dir.getFileHandle(op.file)).getFile()
-  const full = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const full = await decode(file).catch((e) => { throw new Error(`${op.file} cannot be read (${(e as Error).message})`) })
   let crop: ImageBitmap | null = null
   try {
     const { sx, sy, sw, sh } = op.crop

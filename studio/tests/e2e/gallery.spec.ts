@@ -104,3 +104,93 @@ for (const [width, height] of [[1280, 640], [1024, 480]]) {
     expect(await album(page)).toEqual(done)
   })
 }
+
+test('photo overview: pointing enlarges, moving on follows, pressing shrinks; a click shows it large', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openFresh(page)
+  await waitSaved(page)
+  await page.click('[aria-label="Next spread"]')
+  await page.click('[data-gallery-open]')
+  const tile = (n: number) => page.locator('[data-gallery-photo]').nth(n)
+  const big = page.locator('[data-enlarged]')
+  const over = async (n: number) => {
+    const b = (await tile(n).boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 })
+    return b
+  }
+
+  // passing over quickly shows nothing; resting does, three times as big or as large as the window allows
+  await expect(tile(3)).toBeVisible()
+  const a = await over(3)
+  await expect(big).toHaveCount(0)
+  await expect(big.locator('img')).toBeVisible()
+  const e = (await big.boundingBox())!
+  expect(e.height / a.height).toBeGreaterThan(1.8)
+  expect(e.width / e.height).toBeCloseTo(a.width / a.height, 1)
+  // its row stays free, so the next photo can be pointed at, and follows at once
+  expect(e.y >= a.y + a.height || e.y + e.height <= a.y).toBe(true)
+  const src = await big.locator('img').getAttribute('src')
+  await over(4)
+  await expect(big.locator('img')).not.toHaveAttribute('src', src!, { timeout: 150 })
+  await expect(page.locator('[data-gallery-photo].on')).toHaveAttribute('data-gallery-photo', (await tile(4).getAttribute('data-gallery-photo'))!)
+
+  // pressing removes it, dragging works as always
+  await page.mouse.down()
+  await expect(big).toHaveCount(0)
+  await page.mouse.move(640, 300, { steps: 5 })
+  await expect(page.locator('[data-gallery]')).toHaveCSS('opacity', '0')
+  await expect(page.locator('.drag-ghost')).toHaveCSS('width', '110px')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+
+  // a click: large, arrows walk through the photos, Escape goes back one step at a time
+  const names = await page.locator('[data-gallery-photo]').evaluateAll((els) => els.map((x) => (x as HTMLElement).dataset.galleryPhoto!))
+  await tile(5).click()
+  const large = page.locator('[data-large]')
+  await expect(large).toContainText(names[5])
+  await expect(page.locator('[data-gallery-close]')).toContainText('All photos')
+  await page.keyboard.press('ArrowRight')
+  await expect(large).toContainText(names[6])
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(page.locator(`[data-gallery-photo="${names[6]}"].on`)).toBeInViewport() // where the parent was looking last
+
+  // the keyboard opens it too
+  await tile(5).focus()
+  await page.keyboard.press('Enter')
+  await expect(large).toContainText(names[5])
+  await page.keyboard.press('Escape')
+
+  // clicking the large photo also goes back
+  await tile(5).click()
+  await large.locator('img').click()
+  await expect(large).toHaveCount(0)
+
+  // beside the photo too
+  await tile(5).click()
+  await page.mouse.click(120, 200)
+  await expect(large).toHaveCount(0)
+
+  // the large photo drags onto a page; a miss keeps it large, also when it ends beside the photo
+  await tile(5).click()
+  const photoBox = (await large.locator('img').boundingBox())!
+  expect(photoBox.height).toBeGreaterThan(450)
+  await page.mouse.move(640, 300)
+  await page.mouse.down()
+  await page.mouse.move(12, 300, { steps: 5 }) // no page there
+  await page.mouse.up()
+  await expect(large).toBeVisible()
+  await dragTo(page, '[data-large] img', '.strip')
+  await expect(large).toBeVisible()
+  await dragTo(page, '[data-large] img', `${cell} >> nth=0`)
+  await expect(page.locator('[data-gallery]')).toHaveCount(0)
+  await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[0].photo?.file).toBe(names[5])
+
+  // a used photo says where it is and goes there
+  await page.click('[aria-label="Next spread"]')
+  await page.keyboard.press('g')
+  await page.locator(`[data-gallery-photo="${names[5]}"]`).click()
+  await page.click('[data-show-page]')
+  await expect(page.locator('[data-gallery]')).toHaveCount(0)
+  await expect(page.locator('[data-spread-select]')).toHaveValue('2')
+})

@@ -3,7 +3,7 @@ import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue'
 import { allPlacements, createAlbum, serialize, usedFiles, type Album, type CellRef } from '../core/model'
 import { idbGet, idbSet } from '../io/idb'
 import { openAlbum } from '../io/open'
-import { scanFolder, type PhotoInfo } from '../io/photos'
+import { onDamaged, scanFolder, type PhotoInfo } from '../io/photos'
 import { Saver } from '../io/save'
 
 export const doc = shallowRef<Album | null>(null)
@@ -32,6 +32,7 @@ export const ui = reactive({
   hideUsed: false,
   gallery: false, // the photo overview over the pages
   galleryTop: 0, // its scroll position, kept while closed
+  viewing: '', // photo shown large in the overview
   reveal: '', // photo the strip should scroll to
   placed: '', // last photo put on a page, outlined in the overview
   findPlaced: false, // the overview opens where that photo is
@@ -41,6 +42,13 @@ export const ui = reactive({
 export const photos = shallowRef(new Map<string, PhotoInfo>())
 export const photoList = shallowRef<PhotoInfo[]>([])
 export const unsupported = shallowRef<string[]>([])
+// Moved to the unusable files, so it cannot be placed; a page that has it shows it as missing and export stops there.
+onDamaged.call = (name) => {
+  if (!photos.value.has(name)) return
+  photoList.value = photoList.value.filter((p) => p.name !== name)
+  photos.value = new Map(photoList.value.map((p) => [p.name, p]))
+  unsupported.value = [...unsupported.value, name].sort()
+}
 /** Photos the strip and the overview list. */
 export const bankPhotos = computed(() => {
   if (!ui.hideUsed || !view.value) return photoList.value
@@ -235,6 +243,7 @@ function startEditor(h: FileSystemDirectoryHandle, album: Album, mtime: number |
   ui.spread = 1
   ui.crop = null
   ui.gallery = false
+  ui.viewing = ''
   ui.galleryTop = 0
   ui.placed = ''
   ui.findPlaced = false
@@ -282,6 +291,21 @@ export function downloadJson() {
 export function photoPlaced(file: string) {
   ui.placed = file
   ui.findPlaced = true
+}
+
+/** Close what is on top in the overview: the large photo, else the overview. */
+export function galleryBack() {
+  if (ui.viewing) ui.viewing = ''
+  else ui.gallery = false
+}
+
+/** Where a photo is used: "pages 2–3", "the cover". */
+export function placeOf(file: string): string {
+  const at = view.value && [...allPlacements(view.value)].find((p) => p.photo.file === file)
+  if (!at) return ''
+  const s = spreads.value[spreadOfRef(at.ref)]
+  if (s.kind === 'cover') return 'the cover'
+  return s.left === null ? 'page 1' : s.right === null ? `page ${s.left + 1}` : `pages ${s.left + 1}–${s.right + 1}`
 }
 
 /** Show the page a photo is on. */

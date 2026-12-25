@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Synthetic photo folder for tests and demos (no real photos ever).
-// usage: node scripts/gen-fixtures.mjs <outDir> [count=24] [--big N]   (needs ImageMagick `magick` and `exiftool`)
+// usage: node scripts/gen-fixtures.mjs <outDir> [count=24] [--big N]   (needs ImageMagick `magick`, `exiftool` and macOS `sips`)
 import { execFile } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -82,9 +82,50 @@ jobs.push(async () => {
   await labelled(f, 800, 600, 'LOW', '#868e96')
   await exif(f, { DateTimeOriginal: date(count + 30) })
 })
-writeFileSync(join(out, 'phone-photo.heic'), 'not a real heic')
+
+// Other formats, each a Display P3 red block top left and dark at the top: what a wrong colour profile, bit depth or rotation breaks.
+const P3 = ['-profile', '/System/Library/ColorSync/Profiles/sRGB Profile.icc', '-profile', '/System/Library/ColorSync/Profiles/Display P3.icc']
+const formats = [
+  ['fmt-8bit.tiff', ['-depth', '8', '-alpha', 'off', '-compress', 'None']],
+  ['fmt-16bit-lzw.tiff', ['-depth', '16', '-compress', 'LZW', '-define', 'tiff:predictor=2']],
+  ['fmt-16bit-bigendian.tiff', ['-depth', '16', '-alpha', 'off', '-endian', 'MSB', '-compress', 'LZW', '-define', 'tiff:predictor=2']],
+  ['fmt-jpeg.tif', ['-depth', '8', '-alpha', 'off', '-colorspace', 'YCbCr', '-compress', 'JPEG', '-quality', '92'], { plain: true }],
+  ['fmt-grey.tif', ['-colorspace', 'gray', '-depth', '8', '-alpha', 'off', '-compress', 'Zip'], { plain: true }],
+  ['fmt-turned.tiff', ['-rotate', '-90', '-depth', '8', '-alpha', 'off', '-compress', 'Zip'], { orientation: 6 }],
+  ['fmt-photo.png', ['-depth', '8']],
+  ['fmt-photo.webp', ['-quality', '92']],
+  ['fmt-phone.heic', null],
+  ['fmt-heic-inside.tiff', null], // wrong name, seen in real folders
+]
+formats.forEach(([name, how, o = {}], i) => jobs.push(async () => {
+  const f = join(out, name)
+  const src = [
+    '-size', '2400x1800', 'gradient:#212529-#f1f3f5', '-fill', '#ff0000', '-draw', 'rectangle 0,0 799,599', '-stroke', 'none',
+    '(', '-size', '600x800', 'gradient:black-white', '-rotate', '-90', ')', '-geometry', '+0+1200', '-composite', // left to right: neighbours differ
+    '-font', FONT, '-fill', '#ffffff', '-stroke', '#000000', '-strokewidth', '6',
+    '-gravity', 'center', '-pointsize', '150', '-annotate', '+0+0', name.replace('fmt-', ''), '-stroke', 'none', '-set', 'colorspace', 'sRGB', ...(o.plain ? [] : P3),
+  ]
+  if (how) await run('magick', [...src, ...how, f])
+  else {
+    // from a turned JPEG, so the HEIC carries its own rotation like a phone's
+    await run('magick', [...src, '-rotate', '-90', '-depth', '8', '-quality', '95', `${f}.jpg`])
+    await exif(`${f}.jpg`, { 'Orientation#': 6 })
+    await run('sips', ['-s', 'format', 'heic', `${f}.jpg`, '--out', `${f}.heic`])
+    rmSync(`${f}.jpg`)
+    renameSync(`${f}.heic`, f)
+  }
+  if (name === 'fmt-heic-inside.tiff') return
+  await exif(f, { DateTimeOriginal: date(count + 40 + i), ...(o.orientation ? { 'Orientation#': o.orientation } : {}) })
+}))
+writeFileSync(join(out, 'damaged.heic'), 'not a real heic')
+writeFileSync(join(out, 'camera.nef'), 'camera raw')
 writeFileSync(join(out, 'broken.jpg'), Buffer.from('this is not a jpeg'))
 
 let next = 0
 await Promise.all(Array.from({ length: 8 }, async () => { while (next < jobs.length) await jobs[next++]() }))
+// Readable header, damaged photo.
+const heic = readFileSync(join(out, 'fmt-phone.heic'))
+writeFileSync(join(out, 'cut-short.heic'), heic.subarray(0, heic.length * 0.6))
+const tiff = readFileSync(join(out, 'fmt-turned.tiff'))
+writeFileSync(join(out, 'cut-hole.tiff'), tiff.fill(255, tiff.length >> 2, tiff.length >> 1))
 console.log(`wrote ${jobs.length} images to ${out}`)

@@ -25,7 +25,11 @@ onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); 
       </label>
       <label><input type="checkbox" v-model="ui.hideUsed" data-hide-used /> Hide used photos</label>
       <div class="muted" data-photo-count>{{ photoList.length }} photos · {{ used }} used</div>
-      <div v-if="unsupported.length" class="warn" :title="unsupported.join('\n')">{{ unsupported.length }} file(s) can't be used (not JPEG)</div>
+      <div v-if="unsupported.length" class="warn" data-unsupported>
+        {{ unsupported.length }} {{ unsupported.length === 1 ? "file" : "files" }} can't be used:
+        <ul><li v-for="f in unsupported" :key="f">{{ f }}</li></ul>
+        Open in Preview, then File → Export as JPEG.
+      </div>
     </div>
   </div>
 </template>
@@ -38,5 +42,6 @@ onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); 
 .pop label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .pop label.off { opacity: 0.5; cursor: default; }
 .muted { color: var(--muted); }
-.warn { color: var(--warn); cursor: help; }
+.warn { color: var(--warn); }
+.warn ul { margin: 4px 0; padding-left: 16px; max-height: 120px; overflow: auto; color: var(--text); }
 </style>

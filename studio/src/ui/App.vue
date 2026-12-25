@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { addPage, addPages, deletePages, setSpineText, swapPagePairs } from '../core/commands'
 import { SHEET_H, SHEET_W, TRIM_H, TRIM_W, COVER_H, coverWidth } from '../core/spec'
 import {
-  browserSupported, canRedo, canUndo, chooseRecovery, commit, doc, downloadJson, flushSave, go, hasUnsaved, pickFolder,
+  browserSupported, canRedo, canUndo, chooseRecovery, commit, doc, downloadJson, flushSave, galleryBack, go, hasUnsaved, pickFolder,
   reconnectFolder, redo, reopenRemembered, restoreRemembered, retrySave, spreadOfPage, spreads, ui, undo, view,
 } from './store'
 import { drag } from './drag'
@@ -104,8 +104,8 @@ function onKey(e: KeyboardEvent) {
     return e.shiftKey ? redo() : undo()
   }
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); return redo() }
-  if (e.key === 'Escape') { ui.crop = null; confirmDelete.value = false; ui.gallery = false; return }
-  if (e.key === 'g' && !mod && !ui.crop && !drag.value && !showExport.value && !confirmDelete.value && ui.phase === 'editor') { ui.gallery = !ui.gallery; return }
+  if (e.key === 'Escape') { ui.crop = null; confirmDelete.value = false; galleryBack(); return }
+  if (e.key === 'g' && !mod && !ui.crop && !drag.value && !showExport.value && !confirmDelete.value && ui.phase === 'editor') { ui.viewing = ''; ui.gallery = !ui.gallery; return }
   if (ui.crop || ui.gallery || showExport.value || ui.phase !== 'editor') return
   if (e.key === 'ArrowLeft') go(ui.spread - 1)
   if (e.key === 'ArrowRight') go(ui.spread + 1)
@@ -190,7 +190,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
         <button class="icon" :disabled="!canUndo" title="Undo (⌘Z)" aria-label="Undo" @click="undo">↶</button>
         <button class="icon" :disabled="!canRedo" title="Redo (⇧⌘Z)" aria-label="Redo" @click="redo">↷</button>
       </div>
-      <button v-if="ui.gallery && !drag" class="primary" data-gallery-close title="Back to the pages (G or Esc)" @click="ui.gallery = false">← Back to pages</button>
+      <button v-if="ui.gallery && !drag" class="primary" data-gallery-close :title="ui.viewing ? 'Back to all photos (Esc)' : 'Back to the pages (G or Esc)'" @click="galleryBack">{{ ui.viewing ? '← All photos (Esc)' : '← Back to pages' }}</button>
       <template v-else>
       <div class="group nav">
         <button class="icon" :disabled="ui.spread === 0" aria-label="Previous spread" @click="go(ui.spread - 1)">‹</button>
@@ -218,7 +218,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
       </template>
       <div class="group end">
         <DisplayMenu :cover="spread.kind === 'cover'" />
-        <button class="primary" data-export @click="ui.gallery = false; showExport = true">Export PDFs</button>
+        <button class="primary" data-export @click="ui.gallery = false; ui.viewing = ''; showExport = true">Export PDFs</button>
       </div>
     </header>
 

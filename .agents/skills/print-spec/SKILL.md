@@ -23,4 +23,5 @@ The spine table is keyed by pages (it starts at the 24-page minimum). The old `p
 - Geometry in mm on the trim box, Y flipped only in `pdf.ts`. MediaBox = sheet; TrimBox inset 3 mm (interior) or 19 mm (cover).
 - Back image spans (W − spine)/2, front spans (W + spine)/2 (front wraps the spine). Spine text: white, bottom-to-top, rasterised into the front image, size from spine − 2 mm.
 - Per cell: native crop pixels up to 450 ppi, else resampled to 300; sRGB OffscreenCanvas (converts Display P3, applies EXIF rotation); JPEG q 0.95 via `convertToBlob`. That encoder gives **4:2:0** chroma, not the preset's 4:4:4: invisible on photos at this quality; switch to a WASM encoder only if a print shows colour fringing on fine text.
+- TIFF and HEIC: decoded pixels are wrapped in a PNG with the file's own ICC profile (or HEIC colour codes), so the browser converts to sRGB as it does for JPEG. HEIC rotation comes from the file structure; its EXIF orientation only repeats it.
 - Not yet proven: a real upload preview and a printed proof. The uploader's check needs an account; do it once before the first real order.

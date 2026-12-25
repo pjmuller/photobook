@@ -7,3 +7,7 @@ declare module '*.vue' {
 interface FileSystemDirectoryHandle {
   entries(): AsyncIterableIterator<[string, FileSystemHandle]>
 }
+declare module 'libheif-js/libheif-wasm/libheif.js' {
+  const init: (opts: object) => never
+  export default init
+}

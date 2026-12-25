@@ -4,7 +4,7 @@ import { refKey, type CellRef, type Photo } from '../core/model'
 import { clampFocal, cropRect, effectivePpi, type Rect } from '../core/layout'
 import { setCrop } from '../core/commands'
 import { MAX_ZOOM, MIN_PPI } from '../core/spec'
-import { photoUrl, cachedUrl } from '../io/photos'
+import { photoUrl, cachedUrl, originalUrl as loadOriginal } from '../io/photos'
 import { commit, doc, photos, preview, ui, view } from './store'
 import { capture, drag, startPhotoDrag } from './drag'
 
@@ -33,13 +33,21 @@ watch(
   { immediate: true },
 )
 
+let gone = false
 // Original resolution only while cropping this cell.
 watch(cropping, async (on) => {
   if (originalUrl.value) URL.revokeObjectURL(originalUrl.value)
   originalUrl.value = undefined
-  if (on && info.value) originalUrl.value = URL.createObjectURL(await info.value.handle.getFile())
+  if (!on || !info.value) return
+  const want = info.value
+  const u = await loadOriginal(want).catch(() => undefined) // a TIFF or HEIC takes a moment
+  if (u && !gone && cropping.value && info.value === want && !originalUrl.value) originalUrl.value = u
+  else if (u) URL.revokeObjectURL(u)
 })
-onBeforeUnmount(() => originalUrl.value && URL.revokeObjectURL(originalUrl.value))
+onBeforeUnmount(() => {
+  gone = true
+  if (originalUrl.value) URL.revokeObjectURL(originalUrl.value)
+})
 
 const img = computed(() => {
   const p = props.photo

@@ -3,7 +3,8 @@ import { readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export const FIX = resolve(process.env.FIXTURES ?? 'fixtures-out/basic')
-export const fixtureFiles = () => readdirSync(FIX).filter((f) => !f.startsWith('.'))
+/** All but cut-*, which only show their damage once decoded. */
+export const fixtureFiles = () => readdirSync(FIX).filter((f) => !/^(\.|cut-)/.test(f))
 
 /** Same wrapper the app uses: window.showDirectoryPicker, here returning an OPFS directory. */
 export async function injectPicker(page: Page, dirName = 'album') {
@@ -97,4 +98,17 @@ export async function dragTo(page: Page, from: string, to: string, opts: { cance
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
   if (opts.cancel) await page.keyboard.press('Escape')
   await page.mouse.up()
+}
+
+export async function fetchFile(page: Page, path: string): Promise<Buffer> {
+  const b64 = await page.evaluate(async (path) => {
+    let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('album')
+    const parts = path.split('/')
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p)
+    const buf = new Uint8Array(await (await (await d.getFileHandle(parts.at(-1)!)).getFile()).arrayBuffer())
+    let s = ''
+    for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+    return btoa(s)
+  }, path)
+  return Buffer.from(b64, 'base64')
 }

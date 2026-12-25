@@ -1,9 +1,13 @@
-// Folder scan (JPEG headers only), thumbnails and previews with a bounded cache.
+// Folder scan (headers where possible), thumbnails and previews with a bounded cache.
 import exifr from 'exifr'
+import { sniff, measure, type Kind } from './decode'
+import type { DecodeReply, DecodeRequest } from './decode.worker'
 import { idbGet, idbSet } from './idb'
+import { toJpeg } from './jpeg'
 
 export interface PhotoInfo {
   name: string
+  kind: Kind
   handle: FileSystemFileHandle
   size: number
   mtime: number
@@ -14,8 +18,8 @@ export interface PhotoInfo {
 
 export interface ScanResult { photos: PhotoInfo[]; unsupported: string[] }
 
-const JPEG = /\.jpe?g$/i
-const OTHER_IMAGE = /\.(heic|heif|png|tiff?|webp|gif|raw|cr2|nef|arw|dng)$/i
+const IMAGE = /\.(jpe?g|png|webp|gif|avif|tiff?|hei[cf]|hif)$/i
+const RAW = /\.(raw|cr[23]|nef|arw|dng|raf|orf|rw2)$/i // camera raw: listed as unusable
 
 /** Walk JPEG markers to the SOF segment: [width, height] as stored (before EXIF rotation). */
 export function jpegSize(buf: ArrayBuffer): [number, number] | null {
@@ -43,18 +47,19 @@ async function readSize(file: File): Promise<[number, number] | null> {
 
 async function inspect(name: string, handle: FileSystemFileHandle): Promise<PhotoInfo | null> {
   const file = await handle.getFile()
-  const size = await readSize(file)
-  if (!size) return null
-  let orientation = 1
+  const kind = await sniff(file) // the name can lie: a .tiff can hold a HEIC
+  if (!kind) return null
+  const size = kind === 'jpeg' ? await readSize(file) : null
+  if (kind === 'jpeg' && !size) return null
+  let { w, h } = size ? { w: size[0], h: size[1] } : kind === 'native' ? await measure(file, kind) : (await ask({ op: 'measure', file, kind })).size!
   let date = file.lastModified
   try {
-    const head = await file.slice(0, 256 * 1024).arrayBuffer()
+    const head = kind === 'jpeg' ? await file.slice(0, 256 * 1024).arrayBuffer() : file
     const meta = await exifr.parse(head, { pick: ['DateTimeOriginal', 'Orientation'], translateValues: false })
-    if (meta?.Orientation) orientation = meta.Orientation
+    if (kind === 'jpeg' && meta?.Orientation >= 5 && meta.Orientation <= 8) [w, h] = [h, w] // the others are measured upright
     if (meta?.DateTimeOriginal instanceof Date && !isNaN(+meta.DateTimeOriginal)) date = +meta.DateTimeOriginal
   } catch { /* no EXIF: keep defaults */ }
-  const [w, h] = orientation >= 5 && orientation <= 8 ? [size[1], size[0]] : size
-  return { name, handle, size: file.size, mtime: file.lastModified, date, w, h }
+  return { name, kind, handle, size: file.size, mtime: file.lastModified, date, w, h }
 }
 
 export async function scanFolder(dir: FileSystemDirectoryHandle, onProgress?: (n: number) => void): Promise<ScanResult> {
@@ -62,8 +67,8 @@ export async function scanFolder(dir: FileSystemDirectoryHandle, onProgress?: (n
   const unsupported: string[] = []
   for await (const [name, h] of dir.entries()) {
     if (h.kind !== 'file' || name.startsWith('.')) continue
-    if (JPEG.test(name)) entries.push([name, h as FileSystemFileHandle])
-    else if (OTHER_IMAGE.test(name)) unsupported.push(name)
+    if (IMAGE.test(name)) entries.push([name, h as FileSystemFileHandle])
+    else if (RAW.test(name)) unsupported.push(name)
   }
   const photos: PhotoInfo[] = []
   let i = 0
@@ -85,6 +90,39 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
   }))
 }
 
+// ---------- TIFF and HEIC worker ----------
+
+let worker: Worker | null = null
+let idle: ReturnType<typeof setTimeout> | undefined
+let lastId = 0
+const waiting = new Map<number, { ok(r: DecodeReply): void; fail(e: Error): void }>()
+type Ask = DecodeRequest extends infer R ? (R extends DecodeRequest ? Omit<R, 'id'> : never) : never
+
+function ask(req: Ask): Promise<DecodeReply> {
+  clearTimeout(idle)
+  if (!worker) {
+    worker = new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = (e: MessageEvent<DecodeReply>) => {
+      const w = waiting.get(e.data.id)
+      waiting.delete(e.data.id)
+      if (!waiting.size) idle = setTimeout(stop, 20_000) // gives its memory back
+      if (e.data.error) w?.fail(new Undecodable(e.data.error))
+      else w?.ok(e.data)
+    }
+    worker.onerror = (e) => {
+      stop()
+      for (const w of waiting.values()) w.fail(new Error(e.message || 'Photo decoder stopped'))
+      waiting.clear()
+    }
+  }
+  const id = ++lastId
+  return new Promise((ok, fail) => {
+    waiting.set(id, { ok, fail })
+    worker!.postMessage({ ...req, id })
+  })
+}
+function stop() { worker?.terminate(); worker = null }
+
 // ---------- thumbnails and previews ----------
 
 export type Tier = 'thumb' | 'preview'
@@ -99,24 +137,40 @@ async function slot<T>(key: string, fn: () => Promise<T>): Promise<T> {
   try { return await fn() } finally { active--; queue.pop()?.go() }
 }
 
+/** Told when a TIFF or HEIC turns out to be damaged: its header was fine, so the scan let it through. */
+export const onDamaged = { call: (_name: string) => {} }
+class Undecodable extends Error {}
+
+const inBrowser = (info: PhotoInfo) => info.kind === 'jpeg' || info.kind === 'native'
+
 async function render(info: PhotoInfo, tier: Tier): Promise<Blob> {
   const file = await info.handle.getFile()
   const edge = EDGE[tier]
+  if (!inBrowser(info)) {
+    // decoding is the slow part: make both sizes in one go
+    const [thumb, preview] = (await ask({ op: 'render', file, kind: info.kind, edges: [EDGE.thumb, EDGE.preview] }).catch((e) => {
+      if (e instanceof Undecodable) onDamaged.call(info.name)
+      throw e
+    })).blobs!
+    void idbSet('cache', cacheKey(info, tier === 'thumb' ? 'preview' : 'thumb'), tier === 'thumb' ? preview : thumb).catch(() => {})
+    return tier === 'thumb' ? thumb : preview
+  }
   const opts: ImageBitmapOptions = { imageOrientation: 'from-image', resizeQuality: tier === 'thumb' ? 'medium' : 'high' }
   if (Math.max(info.w, info.h) > edge) {
     if (info.w >= info.h) opts.resizeWidth = edge
     else opts.resizeHeight = edge
   }
   const bmp = await createImageBitmap(file, opts)
-  try {
-    const canvas = new OffscreenCanvas(bmp.width, bmp.height)
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb', alpha: false })!
-    ctx.drawImage(bmp, 0, 0)
-    return await canvas.convertToBlob({ type: 'image/jpeg', quality: tier === 'thumb' ? 0.8 : 0.88 })
-  } finally {
-    bmp.close()
-  }
+  try { return await toJpeg(bmp, edge) } finally { bmp.close() }
 }
+
+/** Every pixel, as something an <img> can show. The caller revokes the URL. */
+export async function originalUrl(info: PhotoInfo): Promise<string> {
+  const file = await info.handle.getFile()
+  return URL.createObjectURL(inBrowser(info) ? file : (await ask({ op: 'render', file, kind: info.kind, edges: [Infinity] })).blobs![0])
+}
+
+const cacheKey = (info: PhotoInfo, tier: Tier) => `${tier}:${info.name}:${info.size}:${info.mtime}`
 
 /** Bounded object-URL LRU per tier; URLs are revoked on eviction. */
 class UrlCache {
@@ -137,12 +191,12 @@ class UrlCache {
   }
 }
 
-const caches: Record<Tier, UrlCache> = { thumb: new UrlCache(3000), preview: new UrlCache(40) }
+const caches: Record<Tier, UrlCache> = { thumb: new UrlCache(3000), preview: new UrlCache(120) }
 const inflight = new Map<string, Promise<string>>()
 
 /** Object URL for a photo at a tier. Cached in IndexedDB by name+size+mtime. */
 export function photoUrl(info: PhotoInfo, tier: Tier): Promise<string> {
-  const key = `${tier}:${info.name}:${info.size}:${info.mtime}`
+  const key = cacheKey(info, tier)
   const hit = caches[tier].get(key)
   if (hit) return Promise.resolve(hit)
   let p = inflight.get(key)
@@ -167,5 +221,5 @@ export function photoUrl(info: PhotoInfo, tier: Tier): Promise<string> {
 
 /** Peek without loading. */
 export function cachedUrl(info: PhotoInfo, tier: Tier): string | undefined {
-  return caches[tier].get(`${tier}:${info.name}:${info.size}:${info.mtime}`)
+  return caches[tier].get(cacheKey(info, tier))
 }

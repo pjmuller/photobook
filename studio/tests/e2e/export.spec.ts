@@ -1,25 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { serialize } from '../../src/core/model'
 import { testAlbum } from './album-fixture'
-import { listDir, openFresh, waitSaved } from './helpers'
+import { fetchFile, listDir, openFresh, waitSaved } from './helpers'
 
 const OUT = resolve('test-results/export')
-
-async function fetchFile(page: Page, path: string): Promise<Buffer> {
-  const b64 = await page.evaluate(async (path) => {
-    let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('album')
-    const parts = path.split('/')
-    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p)
-    const buf = new Uint8Array(await (await (await d.getFileHandle(parts.at(-1)!)).getFile()).arrayBuffer())
-    let s = ''
-    for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000))
-    return btoa(s)
-  }, path)
-  return Buffer.from(b64, 'base64')
-}
 
 const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { maxBuffer: 64 << 20 }).toString()
 /** mean RGB of a region of an image file, as [r,g,b] 0–255 */
