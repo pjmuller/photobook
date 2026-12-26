@@ -13,6 +13,7 @@ import PageView from './PageView.vue'
 import CoverView from './CoverView.vue'
 import PhotoBank from './PhotoBank.vue'
 import PhotoGallery from './PhotoGallery.vue'
+import PhotoLarge from './PhotoLarge.vue'
 import ExportPanel from './ExportPanel.vue'
 import DisplayMenu from './DisplayMenu.vue'
 
@@ -89,6 +90,8 @@ const savedText = computed(() => {
   return s.at ? `✓ Saved ${s.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '✓ Saved'
 })
 
+/** The overview or a large photo lies over the pages; a drag clears the way. */
+const over = computed(() => (ui.gallery || !!ui.viewing) && !drag.value)
 const ghostUrl = computed(() => {
   const d = drag.value
   const p = d && photos.value.get(d.file)
@@ -106,7 +109,7 @@ function onKey(e: KeyboardEvent) {
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); return redo() }
   if (e.key === 'Escape') { ui.crop = null; confirmDelete.value = false; galleryBack(); return }
   if (e.key === 'g' && !mod && !ui.crop && !drag.value && !showExport.value && !confirmDelete.value && ui.phase === 'editor') { ui.viewing = ''; ui.gallery = !ui.gallery; return }
-  if (ui.crop || ui.gallery || showExport.value || ui.phase !== 'editor') return
+  if (ui.crop || ui.gallery || ui.viewing || showExport.value || ui.phase !== 'editor') return
   if (e.key === 'ArrowLeft') go(ui.spread - 1)
   if (e.key === 'ArrowRight') go(ui.spread + 1)
 }
@@ -190,7 +193,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
         <button class="icon" :disabled="!canUndo" title="Undo (⌘Z)" aria-label="Undo" @click="undo">↶</button>
         <button class="icon" :disabled="!canRedo" title="Redo (⇧⌘Z)" aria-label="Redo" @click="redo">↷</button>
       </div>
-      <button v-if="ui.gallery && !drag" class="primary" data-gallery-close :title="ui.viewing ? 'Back to all photos (Esc)' : 'Back to the pages (G or Esc)'" @click="galleryBack">{{ ui.viewing ? '← All photos (Esc)' : '← Back to pages' }}</button>
+      <button v-if="over" class="primary" data-gallery-close  @click="galleryBack">{{ ui.viewing && ui.gallery ? '← All photos (Esc)' : '← Back to pages (Esc)' }}</button>
       <template v-else>
       <div class="group nav">
         <button class="icon" :disabled="ui.spread === 0" aria-label="Previous spread" @click="go(ui.spread - 1)">‹</button>
@@ -230,7 +233,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
     <div v-if="ui.notice" class="banner info">{{ ui.notice }} <button class="small" @click="ui.notice = ''">OK</button></div>
 
     <div class="work">
-    <section ref="stage" class="stage" :inert="ui.gallery && !drag">
+    <section ref="stage" class="stage" :inert="over">
      <div class="stage-inner">
       <div v-if="spread.kind !== 'cover' && ui.showBleed" class="spread-label">The shaded 3 mm edge is cut off when the book is trimmed.</div>
       <CoverView v-if="spread.kind === 'cover'" :scale="scale" />
@@ -249,8 +252,9 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
      </div>
     </section>
 
-    <PhotoBank :inert="ui.gallery && !drag" />
+    <PhotoBank :inert="over" />
     <PhotoGallery v-if="ui.gallery" />
+    <PhotoLarge v-if="ui.viewing" />
     </div>
 
     <div v-if="confirmDelete" class="backdrop" @pointerdown.self="confirmDelete = false">

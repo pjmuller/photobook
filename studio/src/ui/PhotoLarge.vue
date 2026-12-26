@@ -1,17 +1,23 @@
 <script setup lang="ts">
-// One photo of the overview, large. Click, Escape or the header button makes it small again; it drags onto a page like its thumbnail.
-import { computed, onBeforeUnmount, onMounted } from 'vue'
-import { bankPhotos, galleryBack, jumpToPhoto, photoPlaced, photos, placeOf, ui } from './store'
+// One photo large, opened from the strip or the overview; the arrows walk through the photos. Click, Escape or the header button makes it small again; it drags onto a page like its thumbnail.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { bankPhotos, galleryBack, jumpToPhoto, photoList, photoPlaced, photos, placeOf, ui } from './store'
 import { drag, startPhotoDrag } from './drag'
 import { useLarge } from './thumbs'
 
 const photo = computed(() => photos.value.get(ui.viewing))
 const url = useLarge(() => photo.value)
-const at = computed(() => bankPhotos.value.findIndex((p) => p.name === ui.viewing))
+/** Neighbours among the listed photos, also when this one was just hidden as used. */
+const beside = computed(() => {
+  const order = new Map(photoList.value.map((p, n) => [p.name, n]))
+  const at = order.get(ui.viewing) ?? 0
+  return { '-1': bankPhotos.value.findLast((p) => order.get(p.name)! < at), 1: bankPhotos.value.find((p) => order.get(p.name)! > at) }
+})
+watch(() => ui.viewing, (file) => { if (file) ui.current = file }, { immediate: true })
 const place = computed(() => placeOf(ui.viewing))
 
 function step(d: -1 | 1) {
-  const p = bankPhotos.value[at.value + d]
+  const p = beside.value[d]
   if (p) ui.viewing = p.name
 }
 function onKey(e: KeyboardEvent) {
@@ -19,12 +25,13 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'ArrowLeft') step(-1)
   if (e.key === 'ArrowRight') step(1)
 }
-onMounted(() => window.addEventListener('keydown', onKey))
+const root = ref<HTMLElement | null>(null)
+onMounted(() => { window.addEventListener('keydown', onKey); root.value?.focus() }) // what had the focus is out of reach now
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 // A drag that ends outside the photo can end in a click on the background: only a press that began there goes back.
 let pressedBeside = false
-function beside() { if (pressedBeside) galleryBack() }
+function clickBeside() { if (pressedBeside) galleryBack() }
 
 function onDown(e: PointerEvent) {
   pressedBeside = false
@@ -32,7 +39,7 @@ function onDown(e: PointerEvent) {
   const file = ui.viewing
   startPhotoDrag(e, file, null, {
     click: galleryBack,
-    placed: () => { ui.gallery = false; ui.viewing = ''; photoPlaced(file); ui.reveal = file },
+    placed: () => { photoPlaced(file); ui.reveal = file },
   })
 }
 function showPage() {
@@ -45,13 +52,13 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: '
 </script>
 
 <template>
-  <div v-if="photo" class="large" data-large @pointerdown.self="pressedBeside = true" @click.self="beside">
-    <button class="step" :disabled="at <= 0" aria-label="Previous photo" @click="step(-1)">‹</button>
-    <div class="frame" @pointerdown.self="pressedBeside = true" @click.self="beside">
+  <div v-if="photo" class="large" :class="{ away: drag }" data-large ref="root" tabindex="-1" @pointerdown.self="pressedBeside = true" @click.self="clickBeside">
+    <button class="step" :disabled="!beside[-1]" aria-label="Previous photo" @click="step(-1)">‹</button>
+    <div class="frame" @pointerdown.self="pressedBeside = true" @click.self="clickBeside">
       <img v-if="url" :src="url" :style="{ width: `min(100cqw, ${(100 * photo.w) / photo.h}cqh)`, aspectRatio: `${photo.w} / ${photo.h}` }" :alt="photo.name" draggable="false"
         @pointerdown="onDown" @click="ui.readonly && galleryBack()" />
     </div>
-    <button class="step" :disabled="at < 0 || at >= bankPhotos.length - 1" aria-label="Next photo" @click="step(1)">›</button>
+    <button class="step" :disabled="!beside[1]" aria-label="Next photo" @click="step(1)">›</button>
     <div class="info">
       <strong>{{ when(photo.date) }}</strong><span class="muted">{{ photo.name }}</span>
       <button v-if="place" class="small" data-show-page @click="showPage">Go to {{ place }}</button>
@@ -61,7 +68,9 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: '
 </template>
 
 <style scoped>
-.large { position: absolute; inset: 0; z-index: 3; background: var(--panel); display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 12px 16px; }
+.large { position: absolute; inset: 0; z-index: 40; background: var(--panel); display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 12px 16px; }
+.large:focus { outline: none; }
+.large.away { opacity: 0; pointer-events: none; }
 .frame { height: 100%; min-width: 0; display: grid; place-items: center; container-type: size; }
 .frame img { border-radius: 6px; box-shadow: var(--shadow); cursor: zoom-out; touch-action: none; }
 .step { width: 44px; height: 88px; font-size: 28px; }

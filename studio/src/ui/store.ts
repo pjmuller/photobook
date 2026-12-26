@@ -32,9 +32,9 @@ export const ui = reactive({
   hideUsed: false,
   gallery: false, // the photo overview over the pages
   galleryTop: 0, // its scroll position, kept while closed
-  viewing: '', // photo shown large in the overview
+  viewing: '', // photo shown large, over the pages or the overview
   reveal: '', // photo the strip should scroll to
-  placed: '', // last photo put on a page, outlined in the overview
+  current: '', // the one marked photo: last viewed or put on a page
   findPlaced: false, // the overview opens where that photo is
   save: { state: 'saved' as Saver['state'], error: '', at: null as Date | null, localFailed: false },
 })
@@ -45,6 +45,7 @@ export const unsupported = shallowRef<string[]>([])
 // Moved to the unusable files, so it cannot be placed; a page that has it shows it as missing and export stops there.
 onDamaged.call = (name) => {
   if (!photos.value.has(name)) return
+  if (ui.viewing === name) ui.viewing = ''
   photoList.value = photoList.value.filter((p) => p.name !== name)
   photos.value = new Map(photoList.value.map((p) => [p.name, p]))
   unsupported.value = [...unsupported.value, name].sort()
@@ -245,7 +246,7 @@ function startEditor(h: FileSystemDirectoryHandle, album: Album, mtime: number |
   ui.gallery = false
   ui.viewing = ''
   ui.galleryTop = 0
-  ui.placed = ''
+  ui.current = ''
   ui.findPlaced = false
   ui.phase = 'editor'
   if (ui.readonly) {
@@ -289,11 +290,13 @@ export function downloadJson() {
 }
 
 export function photoPlaced(file: string) {
-  ui.placed = file
+  ui.gallery = false
+  ui.viewing = ''
+  ui.current = file
   ui.findPlaced = true
 }
 
-/** Close what is on top in the overview: the large photo, else the overview. */
+/** Close what is over the pages: the large photo, else the overview. */
 export function galleryBack() {
   if (ui.viewing) ui.viewing = ''
   else ui.gallery = false

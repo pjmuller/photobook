@@ -74,7 +74,7 @@ for (const [width, height] of [[1280, 640], [1024, 480]]) {
 
     // reopened where it was, with the placed photo marked
     await page.keyboard.press('g')
-    await expect(page.locator(`${photo}.last.used`)).toBeInViewport()
+    await expect(page.locator(`${photo}.current.used`)).toBeInViewport()
     expect(await top(page)).toBe(y)
 
     // arrow keys do not turn the hidden pages; Escape closes
@@ -132,7 +132,7 @@ test('photo overview: pointing enlarges, moving on follows, pressing shrinks; a 
   const src = await big.locator('img').getAttribute('src')
   await over(4)
   await expect(big.locator('img')).not.toHaveAttribute('src', src!, { timeout: 150 })
-  await expect(page.locator('[data-gallery-photo].on')).toHaveAttribute('data-gallery-photo', (await tile(4).getAttribute('data-gallery-photo'))!)
+  await expect(page.locator('[data-gallery-photo].current')).toHaveAttribute('data-gallery-photo', (await tile(4).getAttribute('data-gallery-photo'))!)
 
   // pressing removes it, dragging works as always
   await page.mouse.down()
@@ -153,7 +153,7 @@ test('photo overview: pointing enlarges, moving on follows, pressing shrinks; a 
   await expect(large).toContainText(names[6])
   await page.keyboard.press('Escape')
   await expect(large).toHaveCount(0)
-  await expect(page.locator(`[data-gallery-photo="${names[6]}"].on`)).toBeInViewport() // where the parent was looking last
+  await expect(page.locator(`[data-gallery-photo="${names[6]}"].current`)).toBeInViewport() // where the parent was looking last
 
   // the keyboard opens it too
   await tile(5).focus()
@@ -193,4 +193,84 @@ test('photo overview: pointing enlarges, moving on follows, pressing shrinks; a 
   await page.click('[data-show-page]')
   await expect(page.locator('[data-gallery]')).toHaveCount(0)
   await expect(page.locator('[data-spread-select]')).toHaveValue('2')
+})
+
+test('photo strip: pointing enlarges over the pages, a click shows it large, arrows walk on, both drag onto a page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openFresh(page)
+  await waitSaved(page)
+  await page.click('[aria-label="Next spread"]')
+  const tile = (n: number) => page.locator('[data-photo]').nth(n)
+  const names = await page.locator('[data-photo]').evaluateAll((els) => els.map((x) => (x as HTMLElement).dataset.photo!))
+  const big = page.locator('[data-enlarged]')
+  const large = page.locator('[data-large]')
+  const a = (await tile(2).boundingBox())!
+  await page.mouse.move(a.x + 90, a.y + 60, { steps: 3 })
+  await expect(big.locator('img')).toBeVisible()
+  const e = (await big.boundingBox())!
+  expect(e.height).toBeGreaterThan(300)
+  expect(e.y).toBeGreaterThanOrEqual(0)
+  expect(e.y + e.height).toBeLessThanOrEqual(a.y)
+  await expect(page.locator(`[data-photo="${names[2]}"].current`)).toBeVisible()
+  await expect(page.locator('.strip .current')).toHaveCount(1)
+  // away from the strip: gone, the pages are free again
+  await page.mouse.move(640, 200)
+  await expect(big).toHaveCount(0)
+
+  // dragging from an enlarged photo
+  await page.mouse.move(a.x + 90, a.y + 60, { steps: 3 })
+  await expect(big).toBeVisible()
+  await dragTo(page, `[data-photo="${names[2]}"]`, `${cell} >> nth=0`)
+  await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[0].photo?.file).toBe(names[2])
+
+  // a click, also on a used photo: large over the pages; the arrows walk on without turning pages
+  await page.click(`[data-photo="${names[2]}"]`)
+  await expect(large).toContainText(names[2])
+  await expect(page.locator('[data-show-page]')).toBeVisible()
+  await expect(page.locator('[data-gallery-close]')).toContainText('Back to pages')
+  for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+  await expect(page.locator('[data-spread-select]')).toHaveValue('2')
+  // back in the strip, scrolled to and marked where the parent was
+  await expect(page.locator('.strip .current')).toHaveCount(1)
+  await expect(page.locator('.strip .current')).toBeInViewport({ ratio: 1 })
+  const now = (await page.locator('.strip .current').getAttribute('data-photo'))!
+  expect(names.indexOf(now) === 11 || !names.includes(now)).toBe(true)
+
+  await expect(page.locator('.strip .current')).toBeFocused()
+
+  // used photos hidden while one is open: the arrows go to its neighbours, not to the start
+  await page.locator('.strip').evaluate((e) => (e.scrollLeft = 0))
+  await page.click(`[data-photo="${names[2]}"]`)
+  await expect(large).toContainText(names[2])
+  await page.click('[data-display]')
+  await page.check('[data-hide-used]')
+  await page.click('[data-display]')
+  await page.locator('[data-large]').getByLabel('Next photo').click()
+  await expect(large).toContainText(names[3])
+  await page.keyboard.press('Escape')
+  await page.click('[data-display]')
+  await page.uncheck('[data-hide-used]')
+  await page.click('[data-display]')
+
+  // viewing far away in the overview leaves the strip where it was
+  await page.locator('.strip').evaluate((e) => (e.scrollLeft = 0))
+  await page.click('[data-gallery-open]')
+  await page.locator('[data-gallery-photo]').last().click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-gallery]')).toHaveCount(0)
+  expect(await page.locator('.strip').evaluate((e) => e.scrollLeft)).toBe(0)
+  await page.locator('.strip').evaluate((e) => (e.scrollLeft = 1700))
+  await page.locator(`[data-photo="${now}"]`).click()
+  await page.keyboard.press('Escape')
+
+  // from the large view onto a page; a miss keeps it large
+  await page.locator('.strip .current').click()
+  await dragTo(page, '[data-large] img', 'header')
+  await expect(large).toBeVisible()
+  await dragTo(page, '[data-large] img', `${cell} >> nth=1`)
+  await expect(large).toHaveCount(0)
+  await expect.poll(async () => (await album(page)).pages[1].tracks[0].cells[1].photo?.file).toBe(now)
 })

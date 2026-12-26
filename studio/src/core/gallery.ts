@@ -6,7 +6,7 @@ export interface GalleryItem<P> { p: P; x: number; y: number; w: number; h: numb
 /** Row height: as tall as fits with every photo on screen, never under MIN; when they cannot all fit, MIN and scroll. */
 export const MIN_ROW = 105
 export const MAX_ROW = 160
-export const GAP = 6
+export const GAP = 8 // room for the ring of the current photo
 export const MOMENT_GAP = 22
 export const DAY_GAP = 40
 export const LABEL = 24
