@@ -1,4 +1,4 @@
-// Pointer-event gestures with pointer capture. A gesture commits once on release; Escape or lost capture cancels.
+// Pointer-event gestures. A gesture commits once, on release.
 import { shallowRef } from 'vue'
 import { parseRef, refKey, type CellRef } from '../core/model'
 import { placeFile, setPhoto, swap } from '../core/commands'
@@ -13,38 +13,46 @@ interface Track {
   cancel(): void
 }
 
-/** Generic capture loop: calls back until release; cleans up on Escape / pointercancel / lost capture. */
+/**
+ * Follows one press until the button is released, whatever the browser does in between; cleans up after itself.
+ * Listens on the window, not on the pressed element: Chrome can let go of a captured pointer while the button is still
+ * down, or just before `pointerup` (the last small movement then already says "no button"). That is a release, not a
+ * cancel. Cancelled only by Escape, a pointercancel, the pressed element disappearing, or a release we did not see
+ * because another window had the pointer.
+ */
 export function capture(e: PointerEvent, t: Track) {
   const el = e.currentTarget as HTMLElement
   const id = e.pointerId
-  try { el.setPointerCapture(id) } catch { /* synthetic events in tests */ }
-  let done = false
-  const finish = (ok: boolean, ev?: PointerEvent) => {
-    if (done) return
-    done = true
-    el.removeEventListener('pointermove', move)
-    el.removeEventListener('pointerup', up)
-    el.removeEventListener('pointercancel', cancel)
-    document.removeEventListener('lostpointercapture', lost)
-    window.removeEventListener('keydown', key, true)
-    window.removeEventListener('blur', cancel)
+  const hold = () => { try { el.setPointerCapture(id) } catch { /* released, or synthetic events in tests */ } }
+  let elsewhere = false
+  const stop = new AbortController()
+  const finish = (ev?: PointerEvent) => {
+    if (stop.signal.aborted) return
+    stop.abort()
     try { el.releasePointerCapture(id) } catch { /* already released */ }
-    if (ok && ev) t.end(ev)
+    if (ev) t.end(ev)
     else t.cancel()
   }
-  const move = (ev: PointerEvent) => ev.pointerId === id && t.move(ev)
-  const up = (ev: PointerEvent) => ev.pointerId === id && finish(true, ev)
-  const cancel = () => finish(false)
-  const lost = (ev: PointerEvent) => ev.pointerId === id && finish(false)
-  const key = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') { ev.stopPropagation(); finish(false) }
-  }
-  el.addEventListener('pointermove', move)
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', cancel)
-  document.addEventListener('lostpointercapture', lost) // on document: also fires when the element itself is removed
-  window.addEventListener('keydown', key, true)
-  window.addEventListener('blur', cancel)
+  const on = <K extends keyof WindowEventMap>(type: K, fn: (ev: WindowEventMap[K]) => void) =>
+    window.addEventListener(type, fn, { capture: true, signal: stop.signal })
+  on('pointermove', (ev) => {
+    if (ev.pointerId !== id) return
+    if (!(ev.buttons & 1)) return finish(elsewhere ? undefined : ev)
+    elsewhere = false
+    t.move(ev)
+  })
+  on('pointerup', (ev) => ev.pointerId === id && finish(ev))
+  on('pointercancel', (ev) => ev.pointerId === id && finish())
+  document.addEventListener('lostpointercapture', (ev) => { // on document: also fires when the element itself is removed
+    if (ev.pointerId !== id) return
+    if (el.isConnected) hold()
+    else finish()
+  }, { signal: stop.signal })
+  on('keydown', (ev) => {
+    if (ev.key === 'Escape') { ev.stopPropagation(); finish() }
+  })
+  on('blur', (ev) => { if (ev.target === window) elsewhere = true })
+  hold()
 }
 
 function dropTarget(x: number, y: number): string | null {
@@ -61,15 +69,15 @@ export function startPhotoDrag(e: PointerEvent, file: string, from: CellRef | nu
   const x0 = e.clientX
   const y0 = e.clientY
   let started = false
+  const moved = (ev: PointerEvent) => (started ||= Math.hypot(ev.clientX - x0, ev.clientY - y0) >= 5)
   capture(e, {
     move(ev) {
-      if (!started && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
-      started = true
+      if (!moved(ev)) return
       drag.value = { file, x: ev.clientX, y: ev.clientY, over: dropTarget(ev.clientX, ev.clientY), from }
     },
     end(ev) {
       drag.value = null
-      if (!started) return on.click?.()
+      if (!moved(ev)) return on.click?.()
       const target = dropTarget(ev.clientX, ev.clientY)
       const album = doc.value
       if (!target || !album) return

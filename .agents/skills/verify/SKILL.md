@@ -7,7 +7,7 @@ description: How to prove a studio change works: synthetic fixtures, Playwright 
 
 **Fixtures.** `node scripts/gen-fixtures.mjs <dir> <count> --big <n>` writes labelled gradient JPEGs (EXIF dates out of name order, orientations 1/3/6/8, a Display P3 patch, a low-res file, TIFF/HEIC/PNG/WebP variants `fmt-*` with a P3 red block, and three files that must be refused). Synthetic only: real photos never go into commits, deploys, third-party tools or prompts.
 
-**E2E harness** (`tests/e2e/helpers.ts`): `injectPicker` replaces `showDirectoryPicker` with an OPFS folder; `seed` copies fixtures in through a routed `https://fixtures.test`; `album()`/`readText()` read the folder back. Drags use real mouse moves (`dragTo`). Faults: `window.__pbFaults = { write: true }`.
+**E2E harness** (`tests/e2e/helpers.ts`): `injectPicker` replaces `showDirectoryPicker` with an OPFS folder; `seed` copies fixtures in through a routed `https://fixtures.test`; `album()`/`readText()` read the folder back. Drags use real mouse moves (`dragTo`). `drag.spec.ts` repeats strip → cell → strip with shaky, quick and held gestures, also with the release order of a real mouse, which Playwright's own mouse never produces (`ROUNDS=24` for more). Faults: `window.__pbFaults = { write: true }`.
 
 **Export proof** (`export.spec.ts`), independent of the editor's own geometry:
 - `qpdf --check`; `pdfinfo -box` sizes in pt (356×296 mm = 1009.13×839.06; TrimBox 8.50 inset); cover 752 + spine mm wide.

@@ -124,8 +124,12 @@ const onBeforeUnload = (e: BeforeUnloadEvent) => {
   if (hasUnsaved()) { void flushSave(); e.preventDefault(); e.returnValue = '' }
 }
 
+// The browser's own drag (of selected content) would cancel ours; nothing here is dragged that way.
+const noNativeDrag = (e: Event) => e.preventDefault()
+
 let ro: ResizeObserver | null = null
 onMounted(() => {
+  window.addEventListener('dragstart', noNativeDrag)
   window.addEventListener('keydown', onKey)
   window.addEventListener('pointerdown', onPointerDownOutside, true)
   document.addEventListener('visibilitychange', onHide)
@@ -139,6 +143,7 @@ onMounted(() => {
   setTimeout(obs)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('dragstart', noNativeDrag)
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('pointerdown', onPointerDownOutside, true)
   document.removeEventListener('visibilitychange', onHide)
@@ -277,7 +282,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
 .card { width: min(440px, 100%); background: var(--panel); border-radius: 16px; padding: 28px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
 .card h1 { margin: 0; font-size: 24px; }
 .wide { width: 100%; padding: 10px; }
-.editor { height: 100vh; display: flex; flex-direction: column; }
+.editor { user-select: none; height: 100vh; display: flex; flex-direction: column; }
 .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .group { display: flex; gap: 6px; align-items: center; }
 .group.end { margin-left: auto; }

@@ -43,8 +43,8 @@ Commands run in `studio/` (pnpm only). Fixtures are synthetic: `node scripts/gen
 |---|---|---|
 | Inner loop | `pnpm test` (Vitest, core) | any `core/` change |
 | Types | `pnpm vue-tsc --noEmit` | every change |
-| Editor + save + export | `pnpm e2e editor export gallery formats` (Playwright, OPFS folder) | `io/`, `ui/`, before deploy |
-| Against live | `BASE_URL=https://photobook-studio.red-dawn-e207.workers.dev pnpm e2e editor export gallery formats` | after deploy |
+| Editor + save + export | `pnpm e2e editor export gallery formats drag` (Playwright, OPFS folder) | `io/`, `ui/`, before deploy |
+| Against live | `BASE_URL=https://photobook-studio.red-dawn-e207.workers.dev pnpm e2e editor export gallery formats drag` | after deploy |
 | Opt-in | `SOAK=1 FIXTURES=fixtures-out/soak pnpm e2e soak` (300 photos, 120 pages) · `SHOTS=1 pnpm e2e shots` (screenshots) | big changes to photos/export/UI |
 
 Details (fault hook, PDF checks, what tests can't cover): [verify skill](.agents/skills/verify/SKILL.md).
