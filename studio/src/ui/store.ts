@@ -3,7 +3,7 @@ import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue'
 import { allPlacements, createAlbum, serialize, usedFiles, type Album, type CellRef } from '../core/model'
 import { idbGet, idbSet } from '../io/idb'
 import { openAlbum } from '../io/open'
-import { onDamaged, scanFolder, type PhotoInfo } from '../io/photos'
+import { cacheScope, onDamaged, scanFolder, type PhotoInfo } from '../io/photos'
 import { Saver } from '../io/save'
 
 export const doc = shallowRef<Album | null>(null)
@@ -43,8 +43,9 @@ export const photos = shallowRef(new Map<string, PhotoInfo>())
 export const photoList = shallowRef<PhotoInfo[]>([])
 export const unsupported = shallowRef<string[]>([])
 // Moved to the unusable files, so it cannot be placed; a page that has it shows it as missing and export stops there.
-onDamaged.call = (name) => {
-  if (!photos.value.has(name)) return
+onDamaged.call = (photo) => {
+  const { name } = photo
+  if (photos.value.get(name) !== photo) return // gone, or from a folder that was open before
   if (ui.viewing === name) ui.viewing = ''
   photoList.value = photoList.value.filter((p) => p.name !== name)
   photos.value = new Map(photoList.value.map((p) => [p.name, p]))
@@ -161,8 +162,11 @@ export async function pickFolder() {
     const h = await (window as unknown as { showDirectoryPicker: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'photobook' })
     if (ui.phase === 'editor') {
       if (saver && dir && (await h.isSameEntry(dir))) return
+      ui.phase = 'loading' // no edit or export can start while the last save finishes
+      ui.loadingText = 'Saving…'
       await flushSave()
       if (hasUnsaved()) {
+        ui.phase = 'editor'
         ui.notice = `Still in “${ui.folderName}”: its last changes are not saved to the folder yet. Retry that first, then open the other folder.`
         return
       }
@@ -264,6 +268,7 @@ export function chooseRecovery(album: Album | null) {
 
 function startEditor(h: FileSystemDirectoryHandle, album: Album, mtime: number | null, existed: boolean, readonly: string, notice = '', forceWrite = false) {
   dir = h
+  cacheScope.albumId = album.albumId
   ui.readonly = readonly
   undoStack.length = redoStack.length = 0
   doc.value = album

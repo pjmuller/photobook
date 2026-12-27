@@ -49,6 +49,17 @@ async function readSize(file: File): Promise<[number, number] | null> {
 
 const TAGS = { ifd0: { pick: ['Orientation', 'ModifyDate'] }, exif: { pick: ['DateTimeOriginal', 'CreateDate'] } } as unknown as object // exifr's types miss `pick` on ifd0
 
+/** A long XMP block can run past the part that is read; exifr then reports an error and leaves out the EXIF too: read more, else skip XMP. */
+async function readTags(file: File, kind: Kind) {
+  for (const len of [256 * 1024, 4 * 1024 * 1024]) {
+    const meta = await parseTags(file, kind, len, true).catch(() => ({ errors: true }))
+    if (!meta?.errors) return meta
+  }
+  return parseTags(file, kind, 256 * 1024, false)
+}
+const parseTags = async (file: File, kind: Kind, len: number, xmp: boolean) =>
+  exifr.parse(kind === 'jpeg' ? await file.slice(0, len).arrayBuffer() : file, { ...TAGS, xmp, mergeOutput: false, translateValues: false, reviveValues: false })
+
 async function inspect(name: string, handle: FileSystemFileHandle): Promise<PhotoInfo | null> {
   const file = await handle.getFile()
   const kind = await sniff(file) // the name can lie: a .tiff can hold a HEIC
@@ -58,8 +69,7 @@ async function inspect(name: string, handle: FileSystemFileHandle): Promise<Phot
   let { w, h } = size ? { w: size[0], h: size[1] } : kind === 'native' ? await measure(file, kind) : (await ask({ op: 'measure', file, kind })).size!
   let tags: EmbeddedDates = {}
   try {
-    const head = kind === 'jpeg' ? await file.slice(0, 256 * 1024).arrayBuffer() : file
-    const meta = await exifr.parse(head, { ...TAGS, xmp: true, mergeOutput: false, translateValues: false, reviveValues: false })
+    const meta = await readTags(file, kind)
     const turn = meta?.ifd0?.Orientation
     if (kind === 'jpeg' && turn >= 5 && turn <= 8) [w, h] = [h, w] // the others are measured upright
     tags = {
@@ -155,7 +165,7 @@ async function slot<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Told when a TIFF or HEIC turns out to be damaged: its header was fine, so the scan let it through. */
-export const onDamaged = { call: (_name: string) => {} }
+export const onDamaged = { call: (_photo: PhotoInfo) => {} }
 const inBrowser = (info: PhotoInfo) => info.kind === 'jpeg' || info.kind === 'native'
 
 async function render(info: PhotoInfo, tier: Tier): Promise<Blob> {
@@ -163,11 +173,12 @@ async function render(info: PhotoInfo, tier: Tier): Promise<Blob> {
   const edge = EDGE[tier]
   if (!inBrowser(info)) {
     // decoding is the slow part: make both sizes in one go
+    const otherKey = cacheKey(info, tier === 'thumb' ? 'preview' : 'thumb') // now: the folder can change meanwhile
     const [thumb, preview] = (await ask({ op: 'render', file, kind: info.kind, edges: [EDGE.thumb, EDGE.preview] }).catch((e) => {
-      if (e instanceof Undecodable) onDamaged.call(info.name)
+      if (e instanceof Undecodable) onDamaged.call(info)
       throw e
     })).blobs!
-    void idbSet('cache', cacheKey(info, tier === 'thumb' ? 'preview' : 'thumb'), tier === 'thumb' ? preview : thumb).catch(() => {})
+    void idbSet('cache', otherKey, tier === 'thumb' ? preview : thumb).catch(() => {})
     return tier === 'thumb' ? thumb : preview
   }
   const opts: ImageBitmapOptions = { imageOrientation: 'from-image', resizeQuality: tier === 'thumb' ? 'medium' : 'high' }
@@ -185,7 +196,9 @@ export async function originalUrl(info: PhotoInfo): Promise<string> {
   return URL.createObjectURL(inBrowser(info) ? file : (await ask({ op: 'render', file, kind: info.kind, edges: [Infinity] })).blobs![0])
 }
 
-const cacheKey = (info: PhotoInfo, tier: Tier) => `${tier}:${info.name}:${info.size}:${info.mtime}`
+/** Set per album: another folder can have a photo with the same name, size and file date. */
+export const cacheScope = { albumId: '' }
+const cacheKey = (info: PhotoInfo, tier: Tier) => `${cacheScope.albumId}:${tier}:${info.name}:${info.size}:${info.mtime}`
 
 /** Bounded object-URL LRU per tier; URLs are revoked on eviction. */
 class UrlCache {
@@ -209,7 +222,7 @@ class UrlCache {
 const caches: Record<Tier, UrlCache> = { thumb: new UrlCache(3000), preview: new UrlCache(120) }
 const inflight = new Map<string, Promise<string>>()
 
-/** Object URL for a photo at a tier. Cached in IndexedDB by name+size+mtime. */
+/** Object URL for a photo at a tier. Cached in IndexedDB by album+name+size+mtime. */
 export function photoUrl(info: PhotoInfo, tier: Tier): Promise<string> {
   const key = cacheKey(info, tier)
   const hit = caches[tier].get(key)
