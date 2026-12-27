@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { dateText } from '../core/dates'
 import { usedFiles } from '../core/model'
 import { enlarged } from '../core/gallery'
 import type { PhotoInfo } from '../io/photos'
@@ -75,7 +76,6 @@ function onWheel(e: WheelEvent) {
   scroller.value.scrollLeft += e.deltaY
 }
 
-const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 </script>
 
 <template>
@@ -96,7 +96,7 @@ const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { wee
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M2 3h7v6H2zM11 3h7v6h-7zM2 11h7v6H2zM11 11h7v6h-7z" fill="currentColor" /></svg>
       All photos
     </button>
-    <EnlargedPhoto v-if="box && shown" :box="box" :url="large" :caption="fmtDate(shown.p.date)" />
+    <EnlargedPhoto v-if="box && shown" :box="box" :url="large" :caption="dateText(shown.p)" />
   </div>
 </template>
 

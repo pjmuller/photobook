@@ -1,5 +1,6 @@
 // Folder scan (headers where possible), thumbnails and previews with a bounded cache.
 import exifr from 'exifr'
+import { byDate, photoDate, type Dated, type EmbeddedDates } from '../core/dates'
 import { sniff, measure, type Kind } from './decode'
 import type { DecodeReply, DecodeRequest } from './decode.worker'
 import { idbGet, idbSet } from './idb'
@@ -11,7 +12,8 @@ export interface PhotoInfo {
   handle: FileSystemFileHandle
   size: number
   mtime: number
-  date: number // ms; EXIF DateTimeOriginal, else file mtime
+  date: number // ms; see core/dates.ts
+  dated: Dated
   w: number // upright pixel size
   h: number
 }
@@ -45,6 +47,8 @@ async function readSize(file: File): Promise<[number, number] | null> {
   return null
 }
 
+const TAGS = { ifd0: { pick: ['Orientation', 'ModifyDate'] }, exif: { pick: ['DateTimeOriginal', 'CreateDate'] } } as unknown as object // exifr's types miss `pick` on ifd0
+
 async function inspect(name: string, handle: FileSystemFileHandle): Promise<PhotoInfo | null> {
   const file = await handle.getFile()
   const kind = await sniff(file) // the name can lie: a .tiff can hold a HEIC
@@ -52,14 +56,18 @@ async function inspect(name: string, handle: FileSystemFileHandle): Promise<Phot
   const size = kind === 'jpeg' ? await readSize(file) : null
   if (kind === 'jpeg' && !size) return null
   let { w, h } = size ? { w: size[0], h: size[1] } : kind === 'native' ? await measure(file, kind) : (await ask({ op: 'measure', file, kind })).size!
-  let date = file.lastModified
+  let tags: EmbeddedDates = {}
   try {
     const head = kind === 'jpeg' ? await file.slice(0, 256 * 1024).arrayBuffer() : file
-    const meta = await exifr.parse(head, { pick: ['DateTimeOriginal', 'Orientation'], translateValues: false })
-    if (kind === 'jpeg' && meta?.Orientation >= 5 && meta.Orientation <= 8) [w, h] = [h, w] // the others are measured upright
-    if (meta?.DateTimeOriginal instanceof Date && !isNaN(+meta.DateTimeOriginal)) date = +meta.DateTimeOriginal
-  } catch { /* no EXIF: keep defaults */ }
-  return { name, kind, handle, size: file.size, mtime: file.lastModified, date, w, h }
+    const meta = await exifr.parse(head, { ...TAGS, xmp: true, mergeOutput: false, translateValues: false, reviveValues: false })
+    const turn = meta?.ifd0?.Orientation
+    if (kind === 'jpeg' && turn >= 5 && turn <= 8) [w, h] = [h, w] // the others are measured upright
+    tags = {
+      taken: meta?.exif?.DateTimeOriginal, digitized: meta?.exif?.CreateDate, dateCreated: meta?.photoshop?.DateCreated,
+      fileCreated: meta?.xmp?.CreateDate, edited: [meta?.ifd0?.ModifyDate, meta?.xmp?.ModifyDate, meta?.xmp?.MetadataDate],
+    }
+  } catch { /* no metadata: the name or the file date */ }
+  return { name, kind, handle, size: file.size, mtime: file.lastModified, ...photoDate(name, tags, file.lastModified), w, h }
 }
 
 export async function scanFolder(dir: FileSystemDirectoryHandle, onProgress?: (n: number) => void): Promise<ScanResult> {
@@ -81,7 +89,7 @@ export async function scanFolder(dir: FileSystemDirectoryHandle, onProgress?: (n
     else unsupported.push(name)
     onProgress?.(++i)
   })
-  photos.sort((a, b) => a.date - b.date || a.name.localeCompare(b.name))
+  photos.sort(byDate)
   unsupported.sort()
   return { photos, unsupported }
 }

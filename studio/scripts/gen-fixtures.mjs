@@ -88,7 +88,7 @@ const P3 = ['-profile', '/System/Library/ColorSync/Profiles/sRGB Profile.icc', '
 const formats = [
   ['fmt-8bit.tiff', ['-depth', '8', '-alpha', 'off', '-compress', 'None']],
   ['fmt-16bit-lzw.tiff', ['-depth', '16', '-compress', 'LZW', '-define', 'tiff:predictor=2']],
-  ['fmt-16bit-bigendian.tiff', ['-depth', '16', '-alpha', 'off', '-endian', 'MSB', '-compress', 'LZW', '-define', 'tiff:predictor=2']],
+  ['fmt-16bit-bigendian.tiff', ['-depth', '16', '-alpha', 'off', '-endian', 'MSB', '-compress', 'LZW', '-define', 'tiff:predictor=2', '-define', 'tiff:rows-per-strip=7']], // many strips: see eager in decode.ts
   ['fmt-jpeg.tif', ['-depth', '8', '-alpha', 'off', '-colorspace', 'YCbCr', '-compress', 'JPEG', '-quality', '92'], { plain: true }],
   ['fmt-grey.tif', ['-colorspace', 'gray', '-depth', '8', '-alpha', 'off', '-compress', 'Zip'], { plain: true }],
   ['fmt-turned.tiff', ['-rotate', '-90', '-depth', '8', '-alpha', 'off', '-compress', 'Zip'], { orientation: 6 }],

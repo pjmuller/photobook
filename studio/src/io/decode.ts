@@ -74,6 +74,7 @@ const COMPRESSION = [1, 5, 7, 8, 32773, 32946, 50000] // none, LZW, JPEG, deflat
 async function tiffPage(file: Blob) {
   const { fromBlob } = await import('geotiff')
   const tiff = await fromBlob(file)
+  tiff.parser!.eager = true // read later, geotiff takes long tables for little-endian: every strip of a big-endian photo at a wrong place
   // the photo is the first page that is not marked as a small preview
   let image = await tiff.getImage(0)
   const pages = await tiff.getImageCount()

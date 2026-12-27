@@ -172,6 +172,7 @@ watch(() => ui.phase, (p) => { if (p === 'editor') setTimeout(() => stage.value 
         <p class="muted">Pick what to continue with:</p>
         <button v-for="(c, i) in ui.recover.candidates" :key="i" class="primary wide" @click="chooseRecovery(c.album)">{{ c.label }}</button>
         <button class="wide" @click="chooseRecovery(null)">Start a new, empty album</button>
+        <button class="wide" data-pick @click="pickFolder">Choose another folder</button>
       </template>
       <template v-else>
         <p class="muted">Pick the folder with the photos. The album is saved in that folder as <code>photobook.json</code>, next to the photos.</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One photo large, opened from the strip or the overview; the arrows walk through the photos. Click, Escape or the header button makes it small again; it drags onto a page like its thumbnail.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { dateText } from '../core/dates'
 import { bankPhotos, galleryBack, jumpToPhoto, photoList, photoPlaced, photos, placeOf, ui } from './store'
 import { drag, startPhotoDrag } from './drag'
 import { useLarge } from './thumbs'
@@ -48,7 +49,6 @@ function showPage() {
   ui.viewing = ''
   jumpToPhoto(file)
 }
-const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
 <template>
@@ -60,7 +60,7 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: '
     </div>
     <button class="step" :disabled="!beside[1]" aria-label="Next photo" @click="step(1)">›</button>
     <div class="info">
-      <strong>{{ when(photo.date) }}</strong><span class="muted">{{ photo.name }}</span>
+      <strong>{{ dateText(photo, true) }}</strong><span class="muted">{{ photo.name }}</span>
       <button v-if="place" class="small" data-show-page @click="showPage">Go to {{ place }}</button>
       <span class="muted">Click the photo or press Esc to go back · drag it onto a page to place it</span>
     </div>

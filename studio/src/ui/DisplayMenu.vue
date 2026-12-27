@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { usedFiles } from '../core/model'
-import { photoList, ui, unsupported, view } from './store'
+import { photoList, pickFolder, ui, unsupported, view } from './store'
 
 defineProps<{ cover: boolean }>()
 const open = ref(false)
@@ -30,6 +30,7 @@ onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); 
         <ul><li v-for="f in unsupported" :key="f">{{ f }}</li></ul>
         Open in Preview, then File → Export as JPEG.
       </div>
+      <button class="link" data-switch-folder @click="open = false; pickFolder()">Open another folder…</button>
     </div>
   </div>
 </template>
@@ -41,6 +42,8 @@ onBeforeUnmount(() => { window.removeEventListener('pointerdown', close, true); 
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; }
 .pop label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .pop label.off { opacity: 0.5; cursor: default; }
+.link { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; margin: 2px -12px -10px; padding: 9px 12px; text-align: left; color: var(--muted); font-size: 13px; }
+.link:hover { color: var(--text); }
 .muted { color: var(--muted); }
 .warn { color: var(--warn); }
 .warn ul { margin: 4px 0; padding-left: 16px; max-height: 120px; overflow: auto; color: var(--text); }

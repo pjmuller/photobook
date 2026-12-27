@@ -155,32 +155,57 @@ export async function reopenRemembered() {
   else ui.error = 'Access to the folder was not granted.'
 }
 
+/** From the start or recovery screen, or from the editor: then the open album stays until its last edit is in its own folder. */
 export async function pickFolder() {
   try {
     const h = await (window as unknown as { showDirectoryPicker: (o: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite', id: 'photobook' })
-    await idbSet('kv', 'folder', h).catch(() => {})
-    await openDir(h)
+    if (ui.phase === 'editor') {
+      if (saver && dir && (await h.isSameEntry(dir))) return
+      await flushSave()
+      if (hasUnsaved()) {
+        ui.notice = `Still in “${ui.folderName}”: its last changes are not saved to the folder yet. Retry that first, then open the other folder.`
+        return
+      }
+    }
+    closeAlbum()
+    ui.rememberedName = h.name
+    await Promise.all([idbSet('kv', 'folder', h).catch(() => {}), openDir(h)])
   } catch (e) {
-    if ((e as DOMException).name !== 'AbortError') ui.error = `Could not open the folder: ${(e as Error).message}`
+    if ((e as DOMException).name === 'AbortError') return
+    const msg = `Could not open the folder: ${(e as Error).message}`
+    if (ui.phase === 'editor') ui.notice = msg
+    else ui.error = msg
   }
+}
+
+/** Lets go of the open album, so nothing (undo, a late save) can reach it or its folder any more. */
+function closeAlbum() {
+  ui.phase = 'loading'
+  ui.loadingText = ''
+  ui.recover = null
+  doc.value = preview.value = null
+  undoStack.length = redoStack.length = 0
+  historyTick.value++
+  dir = saver = pendingDir = null
 }
 
 /**
  * Exclusive Web Lock per folder (by name), taken before the album is even read, held for the tab's lifetime.
- * A second tab on the same folder opens read-only. Returns a release function, or null if another tab holds it.
+ * A second tab on the same folder opens read-only. Returns a release function (resolves once
+ * the lock is free: another folder can have the same name), or null if another tab holds it.
  */
-function takeLock(name: string): Promise<(() => void) | null> {
-  if (!navigator.locks) return Promise.resolve(() => {})
+function takeLock(name: string): Promise<(() => Promise<unknown>) | null> {
+  if (!navigator.locks) return Promise.resolve(async () => {})
   return new Promise((resolve) => {
-    void navigator.locks.request(`photobook-folder:${name}`, { ifAvailable: true }, async (lock) => {
+    const held: Promise<unknown> = navigator.locks.request(`photobook-folder:${name}`, { ifAvailable: true }, async (lock) => {
       if (!lock) return resolve(null)
-      await new Promise<void>((release) => resolve(release))
+      await new Promise<void>((release) => resolve(() => { release(); return held }))
     })
   })
 }
 
 let openSeq = 0
-let releaseLock: (() => void) | null = null
+let releaseLock: (() => Promise<unknown>) | null = null
 let pendingDir: FileSystemDirectoryHandle | null = null
 let pendingLocked = false
 
@@ -193,9 +218,12 @@ async function openDir(h: FileSystemDirectoryHandle) {
   ui.readonly = ''
   ui.folderName = h.name
   try {
-    releaseLock?.()
-    releaseLock = await takeLock(h.name)
-    if (stale()) return
+    const release = releaseLock
+    releaseLock = null
+    await release?.()
+    const lock = await takeLock(h.name)
+    if (stale()) return void lock?.()
+    releaseLock = lock
     const locked = releaseLock !== null
     ui.loadingText = 'Reading photos…'
     const scan = await scanFolder(h, (n) => { if (!stale()) ui.loadingText = `Reading photos… ${n}` })
